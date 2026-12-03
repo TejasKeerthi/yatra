@@ -2,32 +2,16 @@ import { GoogleGenAI, Type, Schema } from "@google/genai";
 import { Attraction, GeneratedItinerary } from "../types";
 import { getAccurateAttractionData } from "./attractionDatabase";
 
-// Safe API Key retrieval for various environments (Vite, Raw HTML, Node)
-const getApiKey = () => {
-  try {
-    // Check Vite environment
-    // @ts-ignore
-    if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_GEMINI_API_KEY) {
-      // @ts-ignore
-      return import.meta.env.VITE_GEMINI_API_KEY;
-    }
-  } catch(e) {}
-  
-  try {
-    // Check Node/Process environment
-    if (typeof process !== 'undefined' && process.env && process.env.VITE_GEMINI_API_KEY) {
-      return process.env.VITE_GEMINI_API_KEY;
-    }
-  } catch(e) {}
+let ai: GoogleGenAI | undefined;
 
-  // No fallback - require explicit environment variable
-  const errorMsg = "Gemini API key not found. Please create a .env.local file with: VITE_GEMINI_API_KEY=your_api_key_here (Get it from https://aistudio.google.com/app/apikey)";
-  console.error(errorMsg);
-  throw new Error(errorMsg);
+const getGeminiClient = () => {
+  const apiKey = import.meta.env.VITE_GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("Gemini API key is missing.");
+  }
+
+  return ai ??= new GoogleGenAI({ apiKey });
 };
-
-// Initialize Gemini Client
-const ai = new GoogleGenAI({ apiKey: getApiKey() });
 
 /**
  * Searches for top attractions in a given location using Gemini.
@@ -68,7 +52,7 @@ export const searchAttractionsInLocation = async (location: string): Promise<Att
   try {
     console.log(`[Gemini] Searching attractions for: "${location}"`);
     
-    const response = await ai.models.generateContent({
+    const response = await getGeminiClient().models.generateContent({
       model: modelId,
       contents: prompt,
       config: {
@@ -251,7 +235,7 @@ export const generateTripItinerary = async (
   };
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await getGeminiClient().models.generateContent({
       model: modelId,
       contents: prompt,
       config: {

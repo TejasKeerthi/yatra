@@ -1,14 +1,6 @@
 import { useState, useEffect } from 'react';
-import { getAttractionImages, getPrimaryAttractionImage } from '../services/supabaseService';
+import { getAttractionImages, getPrimaryAttractionImage, hasImageStorage, type AttractionImage } from '../services/supabaseService';
 import { getMobileHeroUrl, getDesktopHeroUrl } from '../services/supabaseStorageService';
-
-interface AttractionImage {
-  id: string;
-  attraction_id: string;
-  image_url: string;
-  is_primary: boolean;
-  created_at: string;
-}
 
 interface UseSupabaseImagesReturn {
   primaryImage: AttractionImage | null;
@@ -29,7 +21,7 @@ export const useSupabaseImages = (attractionId: string): UseSupabaseImagesReturn
   const [error, setError] = useState<string | null>(null);
 
   const fetchImages = async () => {
-    if (!attractionId) {
+    if (!attractionId || !hasImageStorage) {
       setLoading(false);
       return;
     }

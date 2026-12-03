@@ -2,12 +2,12 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { Search, MapPin, Sparkles, ArrowRight, Loader2, LogOut, User as UserIcon, Info, Moon, Sun, Plane, Map } from 'lucide-react';
 import { AppState, Attraction, GeneratedItinerary } from './types';
 import { searchAttractionsInLocation, generateTripItinerary } from './services/geminiService';
-import { getItineraryFromCloud } from './services/shareService';
+import { getSharedTrip } from './services/shareService';
+import { catalogCities, planFromCatalog, searchCatalog, usesCatalog } from './services/catalogPlanner';
 import { AttractionCard } from './components/AttractionCard';
 import { AttractionDetailsModal } from './components/AttractionDetailsModal';
 import { ItineraryView } from './components/ItineraryView';
 import { LoginPage } from './components/LoginPage';
-import { logoutUser, subscribeToAuthChanges } from './services/authService';
 import { useSmoothScroll } from './hooks/useSmoothScroll';
 
 // --- Hero Slideshow Component ---
@@ -78,7 +78,7 @@ const LoadingScreen: React.FC<{ messages: string[] }> = ({ messages }) => {
   }, [messages]);
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] animate-in fade-in duration-500 z-10 relative px-4 text-center">
+    <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in z-10 relative px-4 text-center">
       <div className="relative mb-8">
         <div className="absolute inset-0 bg-brand-400/30 rounded-full blur-2xl animate-pulse"></div>
         <div className="relative w-24 h-24 bg-white/10 backdrop-blur-md rounded-full border border-white/20 flex items-center justify-center shadow-2xl">
@@ -145,8 +145,10 @@ const AppContent: React.FC = () => {
   useSmoothScroll();
 
   // Auth State
-  const [user, setUser] = useState<any>(null);
-  const [isAuthChecking, setIsAuthChecking] = useState(true);
+  const [guest, setGuest] = useState(() => {
+    const trip = new URLSearchParams(window.location.hash.slice(1)).get('trip');
+    return Boolean(trip);
+  });
 
   // App Logic State
   const [appState, setAppState] = useState<AppState>(AppState.IDLE);
@@ -156,7 +158,6 @@ const AppContent: React.FC = () => {
   const [viewingAttraction, setViewingAttraction] = useState<Attraction | null>(null);
   const [itinerary, setItinerary] = useState<GeneratedItinerary | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isLoadingShared, setIsLoadingShared] = useState(false);
 
   // Theme State
   const [darkMode, setDarkMode] = useState(false);
@@ -188,59 +189,28 @@ const AppContent: React.FC = () => {
   };
 
   useEffect(() => {
-    // Subscribe to Firebase auth changes
-    const unsubscribe = subscribeToAuthChanges((u) => {
-      setUser(u);
-      setIsAuthChecking(false);
-    });
-    
-    // Safety timeout
-    const checkTimer = setTimeout(() => {
-        setIsAuthChecking((current) => {
-            if (current) return false;
-            return current;
-        });
-    }, 4000); 
+    const openTrip = () => {
+      const tripId = new URLSearchParams(window.location.search).get('trip');
+      const shared = new URLSearchParams(window.location.hash.slice(1)).get('trip');
+      if (!shared && (!guest || !tripId)) return;
 
-    return () => {
-      unsubscribe();
-      clearTimeout(checkTimer);
-    };
-  }, []);
-
-  // Check for shared trip in URL on mount/auth success
-  useEffect(() => {
-    if (user && appState === AppState.IDLE && !isLoadingShared) {
-      const params = new URLSearchParams(window.location.search);
-      const tripId = params.get('trip');
-      
-      if (tripId) {
-        loadSharedTrip(tripId);
-      }
-    }
-  }, [user]);
-
-  const loadSharedTrip = async (id: string) => {
-    setIsLoadingShared(true);
-    try {
-      const result = await getItineraryFromCloud(id);
+      if (shared) setGuest(true);
+      const result = getSharedTrip(tripId, shared);
       if (result) {
         setItinerary(result.itinerary);
         setLocation(result.location);
         setAppState(AppState.VIEWING_PLAN);
+        setError(null);
       } else {
+        setAppState(AppState.IDLE);
         setError("The shared trip could not be found.");
       }
-    } catch (e) {
-      setError("Failed to load shared trip.");
-    } finally {
-      setIsLoadingShared(false);
-      // Clean URL
-      const url = new URL(window.location.href);
-      url.searchParams.delete('trip');
-      window.history.replaceState({}, '', url);
-    }
-  };
+    };
+
+    openTrip();
+    window.addEventListener('hashchange', openTrip);
+    return () => window.removeEventListener('hashchange', openTrip);
+  }, [guest]);
 
   // Handlers
   const handleSearch = async (e: React.FormEvent) => {
@@ -250,7 +220,14 @@ const AppContent: React.FC = () => {
     setAppState(AppState.SEARCHING);
     setError(null);
     try {
-      const results = await searchAttractionsInLocation(location);
+      const query = location.trim();
+      const results = usesCatalog ? searchCatalog(query) : await searchAttractionsInLocation(query);
+      if (!results.length) {
+        setError(`No catalog matches. Try ${catalogCities.join(', ')}.`);
+        setAppState(AppState.IDLE);
+        return;
+      }
+      setLocation(query);
       setAttractions(results);
       setAppState(AppState.SELECTING);
     } catch (err) {
@@ -258,7 +235,7 @@ const AppContent: React.FC = () => {
       
       // Check if it's an API key error
       if (errorMsg.includes('API key') || errorMsg.includes('VITE_GEMINI_API_KEY')) {
-        setError("Setup required: Please create a .env.local file with your Gemini API key. Get one at https://aistudio.google.com/app/apikey");
+        setError("AI features are unavailable because the Gemini API key is missing or invalid.");
       } else if (errorMsg.includes('Empty response') || errorMsg.includes('JSON')) {
         setError("AI service error - please try again in a moment or try a different location.");
       } else {
@@ -286,14 +263,16 @@ const AppContent: React.FC = () => {
     setAppState(AppState.PLANNING);
     setError(null);
     try {
-      const plan = await generateTripItinerary(location, selectedAttractions);
+      const plan = usesCatalog
+        ? planFromCatalog(location, selectedAttractions)
+        : await generateTripItinerary(location, selectedAttractions);
       setItinerary(plan);
       setAppState(AppState.VIEWING_PLAN);
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : 'Unknown error';
       
       if (errorMsg.includes('API key') || errorMsg.includes('VITE_GEMINI_API_KEY')) {
-        setError("Setup required: Please create a .env.local file with your Gemini API key. Get one at https://aistudio.google.com/app/apikey");
+        setError("AI features are unavailable because the Gemini API key is missing or invalid.");
       } else {
         setError("Failed to create itinerary. AI might be busy, please try again.");
       }
@@ -304,7 +283,12 @@ const AppContent: React.FC = () => {
   };
 
   const handleReset = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('trip');
+    if (new URLSearchParams(url.hash.slice(1)).has('trip')) url.hash = '';
+    window.history.replaceState({}, '', url);
     setAppState(AppState.IDLE);
+    setViewingAttraction(null);
     setLocation('');
     setAttractions([]);
     setSelectedAttractions([]);
@@ -312,33 +296,13 @@ const AppContent: React.FC = () => {
     setError(null);
   };
 
-  const handleLogout = async () => {
-    await logoutUser();
-    setUser(null);
+  const handleLogout = () => {
     handleReset();
+    setGuest(false);
   };
 
-  const handleLoginSuccess = (loggedInUser: any) => {
-    setUser(loggedInUser);
-  };
-
-  const handleGuestAccess = () => {
-    setUser({ uid: 'guest', displayName: 'Guest Traveler', photoURL: null });
-  };
-
-  if (isAuthChecking) {
-    return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
-          <Loader2 className="animate-spin text-brand-500" size={40} />
-          <p className="text-slate-400 font-medium tracking-wide">INITIALIZING NATKHAT...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
-    return <LoginPage onLoginSuccess={handleLoginSuccess} onGuestAccess={handleGuestAccess} darkMode={darkMode} toggleTheme={toggleTheme} />;
+  if (!guest) {
+    return <LoginPage onGuestAccess={() => setGuest(true)} darkMode={darkMode} toggleTheme={toggleTheme} />;
   }
 
   return (
@@ -364,15 +328,16 @@ const AppContent: React.FC = () => {
           
           <div className="flex items-center gap-2 cursor-pointer group" onClick={handleReset}>
             <div className="w-10 h-10 bg-brand-600 rounded-xl flex items-center justify-center text-white font-bold text-xl shadow-lg shadow-brand-500/30 group-hover:scale-105 transition-transform">
-              N
+              Y
             </div>
-            <span className={`font-bold text-2xl tracking-tight hidden sm:block ${appState === AppState.IDLE ? 'text-white' : 'text-slate-800 dark:text-white'}`}>Natkhat</span>
+            <span className={`font-bold text-2xl tracking-tight hidden sm:block ${appState === AppState.IDLE ? 'text-white' : 'text-slate-800 dark:text-white'}`}>Yatra</span>
           </div>
 
           <div className="flex items-center gap-4">
             
             <button
               onClick={toggleTheme}
+              aria-label="Toggle color theme"
               className={`p-2.5 rounded-full transition-colors backdrop-blur-md ${appState === AppState.IDLE ? 'bg-white/10 text-white hover:bg-white/20' : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
             >
               {darkMode ? <Sun size={20} /> : <Moon size={20} />}
@@ -380,23 +345,19 @@ const AppContent: React.FC = () => {
 
              <div className={`flex items-center gap-3 pl-4 border-l ${appState === AppState.IDLE ? 'border-white/20' : 'border-slate-200 dark:border-slate-700'}`}>
                <div className="text-right hidden sm:block">
-                 <p className={`text-sm font-bold leading-tight ${appState === AppState.IDLE ? 'text-white' : 'text-slate-800 dark:text-slate-200'}`}>{user.displayName || 'Traveler'}</p>
+                 <p className={`text-sm font-bold leading-tight ${appState === AppState.IDLE ? 'text-white' : 'text-slate-800 dark:text-slate-200'}`}>Guest Traveler</p>
                  <p className={`text-xs ${appState === AppState.IDLE ? 'text-white/70' : 'text-slate-500 dark:text-slate-400'}`}>
-                    {user.uid === 'guest' ? 'Guest Access' : 'Pro Member'}
+                    Guest Access
                  </p>
                </div>
-               {user.photoURL ? (
-                 <img src={user.photoURL} alt="User" className="w-10 h-10 rounded-full border-2 border-white dark:border-slate-700 shadow-lg object-cover" />
-               ) : (
-                 <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-lg text-brand-700 dark:text-brand-400">
-                   <UserIcon size={20} />
-                 </div>
-               )}
+               <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-lg text-brand-700 dark:text-brand-400">
+                 <UserIcon size={20} />
+               </div>
                
                <button 
                 onClick={handleLogout}
                 className={`ml-2 p-2 rounded-lg transition-colors ${appState === AppState.IDLE ? 'text-white/70 hover:bg-white/10 hover:text-white' : 'text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20'}`}
-                title="Sign Out"
+                title="Exit guest mode" aria-label="Exit guest mode"
                >
                  <LogOut size={20} />
                </button>
@@ -407,15 +368,11 @@ const AppContent: React.FC = () => {
 
       <main className={`min-h-screen transition-all duration-500 ${appState === AppState.IDLE ? 'flex items-center justify-center px-4' : 'pt-24 px-6 max-w-7xl mx-auto'}`}>
         
-        {isLoadingShared && (
-          <LoadingScreen messages={["Retrieving trip from the cloud...", "Loading destination map...", "Getting everything ready..."]} />
-        )}
-
-        {appState === AppState.IDLE && !isLoadingShared && (
-          <div className="relative z-10 w-full max-w-4xl text-center text-white animate-in slide-up fade-in duration-700">
+        {appState === AppState.IDLE && (
+          <div className="relative z-10 w-full max-w-4xl text-center text-white animate-slide-up">
             <div className="mb-8 inline-flex items-center gap-2 px-5 py-2.5 bg-white/10 backdrop-blur-md rounded-full border border-white/20 shadow-2xl">
               <Sparkles size={16} className="text-teal-300" />
-              <span className="text-sm font-semibold tracking-wide text-teal-50">AI-POWERED LOCAL GUIDE</span>
+              <span className="text-sm font-semibold tracking-wide text-teal-50">{usesCatalog ? 'ATTRACTION CATALOG' : 'AI-POWERED LOCAL GUIDE'}</span>
             </div>
             
             <h1 className="text-5xl md:text-7xl lg:text-8xl font-black mb-6 tracking-tighter drop-shadow-2xl">
@@ -424,8 +381,9 @@ const AppContent: React.FC = () => {
             </h1>
             
             <p className="text-lg md:text-2xl text-slate-200 mb-12 max-w-2xl mx-auto font-light leading-relaxed drop-shadow-lg">
-              Experience the incredible diversity of India. 
-              Enter a destination, and let AI craft your perfect journey.
+              {usesCatalog
+                ? 'Find attractions in the catalog and build an itinerary from your selected stops.'
+                : 'Enter a destination and let AI build an itinerary from your selected stops.'}
             </p>
 
             <form onSubmit={handleSearch} className="w-full max-w-xl mx-auto relative group">
@@ -436,16 +394,17 @@ const AppContent: React.FC = () => {
                 </div>
                 <input
                   type="text"
+                  aria-label="Destination or attraction category"
                   placeholder="Search by city (e.g. 'Delhi') or category (e.g. 'Museums in Jaipur')"
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
-                  className="w-full bg-transparent border-none text-xl text-white placeholder-white/60 px-4 py-4 focus:ring-0 outline-none font-medium"
+                  className="min-w-0 flex-1 bg-transparent border-none text-base sm:text-xl text-white placeholder-white/60 px-3 sm:px-4 py-4 focus:ring-0 outline-none font-medium"
                   autoFocus
                 />
                 <button 
                   type="submit"
                   disabled={!location.trim()}
-                  className="bg-white text-slate-900 hover:bg-teal-50 px-8 py-4 rounded-2xl font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-lg"
+                  className="bg-white text-slate-900 hover:bg-teal-50 px-4 sm:px-8 py-4 rounded-2xl font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-lg"
                 >
                   Explore
                 </button>
@@ -453,16 +412,16 @@ const AppContent: React.FC = () => {
             </form>
 
             {error && (
-              <div className="mt-8 mx-auto max-w-md p-4 bg-red-500/20 backdrop-blur-md text-red-100 rounded-xl border border-red-500/30 flex items-center justify-center gap-2">
+              <div role="alert" className="mt-8 mx-auto max-w-md p-4 bg-red-500/20 backdrop-blur-md text-red-100 rounded-xl border border-red-500/30 flex items-center justify-center gap-2">
                 <Info size={18} /> {error}
               </div>
             )}
             
             <div className="mt-16 flex justify-center gap-4 text-sm font-medium text-white/50">
                <span>Popular:</span>
-               <button onClick={() => setLocation("Goa")} className="hover:text-white underline decoration-teal-400 decoration-2 underline-offset-4">Goa</button>
-               <button onClick={() => setLocation("Jaipur")} className="hover:text-white underline decoration-teal-400 decoration-2 underline-offset-4">Jaipur</button>
-               <button onClick={() => setLocation("Kerala")} className="hover:text-white underline decoration-teal-400 decoration-2 underline-offset-4">Kerala</button>
+               {(usesCatalog ? ["Agra", "Jaipur", "Delhi"] : ["Goa", "Jaipur", "Kerala"]).map(city => (
+                 <button key={city} onClick={() => setLocation(city)} className="hover:text-white underline decoration-teal-400 decoration-2 underline-offset-4">{city}</button>
+               ))}
             </div>
           </div>
         )}
@@ -476,7 +435,7 @@ const AppContent: React.FC = () => {
         )}
 
         {appState === AppState.SELECTING && (
-          <div className="animate-in slide-in-from-bottom-8 duration-500 pb-24">
+          <div className="animate-slide-up pb-24">
             <div className="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
               <div>
                 <button onClick={handleReset} className="text-sm text-slate-400 hover:text-brand-600 mb-2 font-medium flex items-center gap-1">
@@ -522,7 +481,7 @@ const AppContent: React.FC = () => {
                </button>
             </div>
              {error && (
-              <div className="fixed top-24 left-1/2 -translate-x-1/2 p-4 bg-red-50 dark:bg-red-900/90 text-red-600 dark:text-white rounded-lg shadow-xl border border-red-100 dark:border-red-800 z-50 animate-in fade-in slide-in-from-top-4">
+              <div className="fixed top-24 left-1/2 -translate-x-1/2 p-4 bg-red-50 dark:bg-red-900/90 text-red-600 dark:text-white rounded-lg shadow-xl border border-red-100 dark:border-red-800 z-50 animate-fade-in">
                 {error}
               </div>
             )}

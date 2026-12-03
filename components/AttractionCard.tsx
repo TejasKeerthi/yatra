@@ -88,7 +88,8 @@ export const AttractionCard: React.FC<AttractionCardProps> = ({
           onLoad={() => setImageLoaded(true)}
           onError={(e) => {
             setImageLoaded(true);
-            (e.currentTarget as HTMLImageElement).src = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect fill='%236b7280' width='400' height='300'/%3E%3Ctext x='50%25' y='50%25' font-size='20' fill='white' text-anchor='middle' dy='.3em'%3EImage Loading%3C/text%3E%3C/svg%3E`;
+            if (e.currentTarget.src.startsWith("data:")) return;
+            (e.currentTarget as HTMLImageElement).src = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300'%3E%3Crect fill='%236b7280' width='400' height='300'/%3E%3Ctext x='50%25' y='50%25' font-size='20' fill='white' text-anchor='middle' dy='.3em'%3EImage unavailable%3C/text%3E%3C/svg%3E`;
           }}
         />
 
@@ -153,7 +154,8 @@ export const AttractionCard: React.FC<AttractionCardProps> = ({
                 : 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-white hover:bg-slate-200 dark:hover:bg-slate-600'
               }
             `}
-            title={isSelected ? "Remove" : "Add"}
+            aria-label={`${isSelected ? "Remove" : "Add"} ${attraction.name}`}
+            aria-pressed={isSelected}
           >
             {isSelected ? <Check size={20} strokeWidth={3} /> : <span className="text-lg">+</span>}
           </button>

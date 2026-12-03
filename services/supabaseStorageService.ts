@@ -4,23 +4,7 @@
  * Bucket: 'hotel-photos' (public bucket)
  */
 
-import { createClient } from "@supabase/supabase-js";
-
-// Initialize Supabase client
-const supabaseUrl = process.env.VITE_SUPABASE_URL || "";
-const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || "";
-
-let supabase: any = null;
-
-if (supabaseUrl && supabaseKey) {
-  try {
-    supabase = createClient(supabaseUrl, supabaseKey);
-  } catch (error) {
-    console.error('Failed to initialize Supabase:', error);
-  }
-} else {
-  console.warn('Supabase credentials not found in environment variables');
-}
+import { getSupabaseClient } from "./supabaseService";
 
 const STORAGE_BUCKET = "hotel-photos";
 
@@ -57,7 +41,7 @@ export const uploadToSupabaseStorage = async (
     const storagePath = `attractions/${attractionId}/${fileName}`;
 
     // Upload file to Supabase Storage
-    const { data, error } = await supabase.storage
+    const { data, error } = await getSupabaseClient().storage
       .from(STORAGE_BUCKET)
       .upload(storagePath, file, {
         cacheControl: "3600", // Cache for 1 hour
@@ -74,7 +58,7 @@ export const uploadToSupabaseStorage = async (
     }
 
     // Get public URL for the uploaded file
-    const { data: publicUrlData } = supabase.storage
+    const { data: publicUrlData } = getSupabaseClient().storage
       .from(STORAGE_BUCKET)
       .getPublicUrl(storagePath);
 
@@ -179,7 +163,7 @@ export const getCustomSizeUrl = (
  */
 export const deleteFromStorage = async (storagePath: string): Promise<boolean> => {
   try {
-    const { error } = await supabase.storage
+    const { error } = await getSupabaseClient().storage
       .from(STORAGE_BUCKET)
       .remove([storagePath]);
 
@@ -237,7 +221,7 @@ export const listAttractionImages = async (
   attractionId: string
 ): Promise<string[]> => {
   try {
-    const { data, error } = await supabase.storage
+    const { data, error } = await getSupabaseClient().storage
       .from(STORAGE_BUCKET)
       .list(`attractions/${attractionId}`);
 

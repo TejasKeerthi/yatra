@@ -4,6 +4,8 @@ import { X, MapPin, Clock, Star, ExternalLink, Check, Globe, Upload } from 'luci
 import { useSupabaseImages } from '../hooks/useSupabaseImages';
 import { ImageUploadComponent } from './ImageUploadComponent';
 import gsap from 'gsap';
+import { hasImageStorage } from '../services/supabaseService';
+import { getAttractionImageUrl } from '../services/imageService';
 
 interface AttractionDetailsModalProps {
   attraction: Attraction;
@@ -50,7 +52,7 @@ export const AttractionDetailsModal: React.FC<AttractionDetailsModalProps> = ({
   if (!isOpen) return null;
 
   // Use Supabase image if available, fallback to placeholder
-  const displayImageUrl = primaryImage?.image_url || `https://picsum.photos/800/600?random=${attraction.id}`;
+  const displayImageUrl = primaryImage?.image_url || getAttractionImageUrl(attraction.name);
   const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(attraction.name + " " + attraction.category)}`;
 
   return (
@@ -68,6 +70,7 @@ export const AttractionDetailsModal: React.FC<AttractionDetailsModalProps> = ({
         {/* Close Button */}
         <button 
           onClick={onClose}
+          aria-label="Close attraction details"
           className="absolute top-4 right-4 z-50 p-2 bg-black/20 hover:bg-black/40 text-white rounded-full smooth-blur smooth-hover"
         >
           <X size={20} />
@@ -87,7 +90,7 @@ export const AttractionDetailsModal: React.FC<AttractionDetailsModalProps> = ({
                 className="w-full h-full object-cover"
               />
               {/* Upload Hint Badge */}
-              {!primaryImage && (
+              {hasImageStorage && !primaryImage && (
                 <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
                   <button
                     onClick={() => setShowUpload(true)}
@@ -188,7 +191,7 @@ export const AttractionDetailsModal: React.FC<AttractionDetailsModalProps> = ({
                   <MapPin size={18} /> Maps
                 </a>
                 
-                {attraction.sourceUrl && (
+                {attraction.sourceUrl && /^https?:\/\//i.test(attraction.sourceUrl) && (
                   <a 
                     href={attraction.sourceUrl}
                     target="_blank"
@@ -201,7 +204,7 @@ export const AttractionDetailsModal: React.FC<AttractionDetailsModalProps> = ({
              </div>
 
              {/* Image Upload Section */}
-             {showUpload && (
+             {showUpload && allImages.length === 0 && (
                <div className="border-t border-slate-200 dark:border-slate-700 pt-4 mt-4">
                  <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-3">Upload Attraction Photos</h4>
                  <ImageUploadComponent
@@ -218,7 +221,7 @@ export const AttractionDetailsModal: React.FC<AttractionDetailsModalProps> = ({
                </div>
              )}
              
-             {!showUpload && allImages.length === 0 && (
+             {hasImageStorage && !showUpload && allImages.length === 0 && (
                <button
                  onClick={() => setShowUpload(true)}
                  className="w-full py-2.5 rounded-lg font-semibold text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-center gap-2 smooth-hover text-sm"

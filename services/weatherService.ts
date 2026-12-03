@@ -30,12 +30,13 @@ export const fetchWeather = async (lat: number, lng: number): Promise<WeatherDat
     const response = await fetch(
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&daily=weathercode,temperature_2m_max,temperature_2m_min&current_weather=true&timezone=auto`
     );
+    if (!response.ok) return null;
     const data = await response.json();
 
-    if (!data || !data.daily) return null;
+    if (!data?.daily || !data.current_weather) return null;
 
     const forecast = data.daily.time.slice(0, 3).map((time: string, index: number) => ({
-      date: new Date(time).toLocaleDateString('en-US', { weekday: 'short' }),
+      date: new Date(time).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
       maxTemp: Math.round(data.daily.temperature_2m_max[index]),
       minTemp: Math.round(data.daily.temperature_2m_min[index]),
       weatherCode: data.daily.weathercode[index]

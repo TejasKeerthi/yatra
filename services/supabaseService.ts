@@ -5,15 +5,43 @@
 
 import { createClient } from "@supabase/supabase-js";
 
-// Initialize Supabase client
-const supabaseUrl = process.env.VITE_SUPABASE_URL || "";
-const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || "";
+export type AttractionImage = {
+  id: string;
+  attraction_id: string;
+  storage_key: string;
+  thumbnail_url?: string;
+  mobile_hero_url?: string;
+  desktop_hero_url?: string;
+  image_url: string;
+  is_primary: boolean | null;
+  created_at: string | null;
+};
 
-let supabase: any = null;
+type Database = {
+  public: {
+    Tables: {
+      attraction_images: {
+        Row: AttractionImage;
+        Insert: Pick<AttractionImage, "attraction_id" | "storage_key" | "image_url"> &
+          Partial<Pick<AttractionImage, "is_primary">>;
+        Update: Partial<Pick<AttractionImage, "is_primary">>;
+        Relationships: [];
+      };
+    };
+    Views: {};
+    Functions: {};
+  };
+};
+
+// Initialize Supabase client
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || "";
+const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
+
+let supabase: ReturnType<typeof createClient<Database>> | null = null;
 
 if (supabaseUrl && supabaseKey) {
   try {
-    supabase = createClient(supabaseUrl, supabaseKey);
+    supabase = createClient<Database>(supabaseUrl, supabaseKey);
   } catch (error) {
     console.error('Failed to initialize Supabase:', error);
   }
@@ -21,17 +49,14 @@ if (supabaseUrl && supabaseKey) {
   console.warn('Supabase credentials not found in environment variables');
 }
 
-export interface AttractionImage {
-  id?: string;
-  attraction_id: string;
-  storage_key: string;
-  image_url: string;
-  thumbnail_url?: string;
-  mobile_hero_url?: string;
-  desktop_hero_url?: string;
-  is_primary?: boolean;
-  created_at?: string;
-}
+export const hasImageStorage = supabase !== null;
+
+export const getSupabaseClient = () => {
+  if (!supabase) {
+    throw new Error("Supabase image storage is unavailable.");
+  }
+  return supabase;
+};
 
 /**
  * Save image metadata to Supabase
@@ -49,7 +74,7 @@ export const saveAttractionImage = async (
   publicImageUrl: string,
   isPrimary: boolean = false
 ): Promise<AttractionImage> => {
-  const { data, error } = await supabase
+  const { data, error } = await getSupabaseClient()
     .from("attraction_images")
     .insert([
       {
@@ -79,7 +104,7 @@ export const saveAttractionImage = async (
 export const getAttractionImages = async (
   attractionId: string
 ): Promise<AttractionImage[]> => {
-  const { data, error } = await supabase
+  const { data, error } = await getSupabaseClient()
     .from("attraction_images")
     .select("*")
     .eq("attraction_id", attractionId)
@@ -102,7 +127,7 @@ export const getAttractionImages = async (
 export const getPrimaryAttractionImage = async (
   attractionId: string
 ): Promise<AttractionImage | null> => {
-  const { data, error } = await supabase
+  const { data, error } = await getSupabaseClient()
     .from("attraction_images")
     .select("*")
     .eq("attraction_id", attractionId)
@@ -128,7 +153,7 @@ export const deleteAttractionImage = async (
   storageKey: string
 ): Promise<void> => {
   // Delete from database
-  const { error: dbError } = await supabase
+  const { error: dbError } = await getSupabaseClient()
     .from("attraction_images")
     .delete()
     .eq("id", imageId);
@@ -153,7 +178,7 @@ export const setPrimaryImage = async (
   attractionId: string
 ): Promise<void> => {
   // First, unset any existing primary
-  const { error: unsetError } = await supabase
+  const { error: unsetError } = await getSupabaseClient()
     .from("attraction_images")
     .update({ is_primary: false })
     .eq("attraction_id", attractionId)
@@ -165,7 +190,7 @@ export const setPrimaryImage = async (
   }
 
   // Set new primary
-  const { error: setError } = await supabase
+  const { error: setError } = await getSupabaseClient()
     .from("attraction_images")
     .update({ is_primary: true })
     .eq("id", imageId);

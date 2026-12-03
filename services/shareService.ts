@@ -1,41 +1,66 @@
-import { GeneratedItinerary } from '../types';
+import { GeneratedItinerary } from "../types";
 
-// MOCK SHARE SERVICE
-// Uses LocalStorage instead of Firestore. 
-// Note: Shared links will only work on the same device/browser in this mode.
+type SharedTrip = { location: string; itinerary: GeneratedItinerary };
+const maxLinkPayload = 32_000;
 
-export const saveItineraryToCloud = async (itinerary: GeneratedItinerary, location: string): Promise<string> => {
-  // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, 500));
-  
-  const id = Math.random().toString(36).substr(2, 9);
-  const data = {
-    itinerary,
-    location,
-    createdAt: new Date().toISOString()
-  };
-  
-  try {
-    localStorage.setItem(`trip_${id}`, JSON.stringify(data));
-    return id;
-  } catch (error) {
-    console.error("Storage error", error);
-    throw new Error("Failed to save trip locally.");
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+const hasTextFields = (value: Record<string, unknown>, fields: string[]) =>
+  fields.every(field => typeof value[field] === "string");
+
+const isSharedTrip = (value: unknown): value is SharedTrip => {
+  if (!isRecord(value) || typeof value.location !== "string" || !isRecord(value.itinerary)) return false;
+  const itinerary = value.itinerary;
+  if (!hasTextFields(itinerary, ["title", "overview"]) || !Array.isArray(itinerary.days) || !itinerary.days.length) return false;
+
+  return itinerary.days.every((day, index) =>
+    isRecord(day) && day.day === index + 1 &&
+    Array.isArray(day.segments) && day.segments.length > 0 &&
+    day.segments.every(segment => {
+      if (!isRecord(segment) || !hasTextFields(segment, [
+        "timeOfDay", "title", "description", "foodRecommendations", "hiddenGems",
+        "insiderTips", "transportation", "travelEstimate", "safety", "budget", "addOns",
+      ])) return false;
+
+      const point = segment.coordinates;
+      return (segment.location === undefined || typeof segment.location === "string") &&
+        (point === undefined || (isRecord(point) &&
+          typeof point.lat === "number" && Math.abs(point.lat) <= 90 &&
+          typeof point.lng === "number" && Math.abs(point.lng) <= 180));
+    }) &&
+    Array.isArray(day.suggestedStays) && day.suggestedStays.every(stay =>
+      isRecord(stay) && hasTextFields(stay, ["name", "type", "priceRange", "description"]) &&
+      typeof stay.rating === "number" && Number.isFinite(stay.rating)
+    )
+  );
+};
+
+export const createTripLink = (itinerary: GeneratedItinerary, location: string): string => {
+  const bytes = new TextEncoder().encode(JSON.stringify({ itinerary, location }));
+  if (bytes.length > maxLinkPayload * 0.75) {
+    throw new Error("This trip is too large to share as a link. Share the PDF instead.");
   }
-}
 
-export const getItineraryFromCloud = async (id: string): Promise<{itinerary: GeneratedItinerary, location: string} | null> => {
-  // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, 500));
-  
+  const payload = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const url = new URL(window.location.href);
+  url.searchParams.delete("trip");
+  url.hash = new URLSearchParams({ trip: payload }).toString();
+  return url.href;
+};
+
+export const getSharedTrip = (legacyId: string | null, payload: string | null): SharedTrip | null => {
   try {
-    const item = localStorage.getItem(`trip_${id}`);
-    if (item) {
-      return JSON.parse(item);
-    }
-    return null;
-  } catch (error) {
-    console.error("Storage error", error);
+    const text = payload
+      ? payload.length <= maxLinkPayload
+        ? new TextDecoder("utf-8", { fatal: true }).decode(
+          Uint8Array.from(atob(payload.replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0)),
+        )
+        : null
+      : legacyId && localStorage.getItem(`trip_${legacyId}`);
+    const value: unknown = text && JSON.parse(text);
+    return isSharedTrip(value) ? value : null;
+  } catch {
     return null;
   }
-}
+};

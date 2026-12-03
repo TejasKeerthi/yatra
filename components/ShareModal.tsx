@@ -10,6 +10,7 @@ interface ShareModalProps {
 
 export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, url }) => {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
 
@@ -41,9 +42,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, url }) 
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
+      setCopyFailed(false);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
-      console.error('Failed to copy!', err);
+      setCopyFailed(true);
     }
   };
 
@@ -66,6 +68,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, url }) 
       <div ref={modalRef} className="relative bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl p-6 shadow-2xl smooth-scale-in border dark:border-slate-800">
         <button 
           onClick={onClose}
+          aria-label="Close share dialog"
           className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 smooth-hover"
         >
           <X size={20} />
@@ -84,6 +87,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, url }) 
           <div className="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
             <input 
               type="text" 
+              aria-label="Trip link"
               readOnly 
               value={url}
               className="flex-1 bg-transparent text-sm text-slate-600 dark:text-slate-300 outline-none px-2 font-medium truncate"
@@ -102,6 +106,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, url }) 
             </button>
           </div>
         </div>
+
+        {copyFailed && <p role="alert" className="mb-4 text-sm">Select the link and copy it manually.</p>}
 
         {/* Action Buttons */}
         <div className="grid grid-cols-1 gap-3">

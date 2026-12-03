@@ -1,12 +1,13 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { GeneratedItinerary, DayPlan, ItinerarySegment, Accommodation } from '../types';
-import { Map as MapIcon, Sun, Sunset, Moon, Navigation, Coffee, Share2, Loader2, Car, Footprints, FileDown, Utensils, Sparkles, Lightbulb, ShieldAlert, Wallet, MapPinPlus, TrainFront, Cloud, CloudRain, CloudLightning, CloudSnow, BedDouble, Tent } from 'lucide-react';
-import { saveItineraryToCloud } from '../services/shareService';
+import { Map as MapIcon, Sun, Sunset, Moon, Navigation, Coffee, Share2, Car, Footprints, FileDown, Utensils, Sparkles, Lightbulb, ShieldAlert, Wallet, MapPinPlus, TrainFront, Cloud, CloudRain, CloudLightning, CloudSnow, BedDouble, Tent } from 'lucide-react';
+import { createTripLink } from '../services/shareService';
 import { downloadItineraryPDF } from '../services/pdfService';
 import { fetchWeather, WeatherData, getWeatherCondition } from '../services/weatherService';
 import { ShareModal } from './ShareModal';
-import gsap from 'gsap';
+import * as L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 
 interface ItineraryViewProps {
   itinerary: GeneratedItinerary;
@@ -16,19 +17,12 @@ interface ItineraryViewProps {
   coordinates?: { lat: number; lng: number }; // Used for weather
 }
 
-declare global {
-  interface Window {
-    L: any;
-  }
-}
-
 export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locationName, onReset, darkMode, coordinates }) => {
   const [activeDay, setActiveDay] = useState(1);
-  const [isShareLoading, setIsShareLoading] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [weather, setWeather] = useState<WeatherData | null>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const loadWeather = async () => {
@@ -42,7 +36,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
         lng = itinerary.days[0].segments[0].coordinates.lng;
       }
 
-      if (lat && lng) {
+      if (lat !== undefined && lng !== undefined) {
         const data = await fetchWeather(lat, lng);
         setWeather(data);
       }
@@ -50,32 +44,13 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
     loadWeather();
   }, [coordinates, itinerary]);
 
-  // Smooth scroll animation on day change
-  useEffect(() => {
-    if (containerRef.current) {
-      gsap.to(window, {
-        duration: 0.8,
-        ease: 'power3.inOut',
-      });
-    }
-  }, [activeDay]);
-
-  const handleShare = async () => {
-    if (shareUrl) {
-      setIsShareModalOpen(true);
-      return;
-    }
-
-    setIsShareLoading(true);
+  const handleShare = () => {
     try {
-      const id = await saveItineraryToCloud(itinerary, locationName);
-      const url = `${window.location.origin}?trip=${id}`;
-      setShareUrl(url);
+      setShareUrl(createTripLink(itinerary, locationName));
       setIsShareModalOpen(true);
+      setShareError(null);
     } catch (error) {
-      alert("Failed to create share link. Please try again.");
-    } finally {
-      setIsShareLoading(false);
+      setShareError(error instanceof Error ? error.message : "Failed to create a share link.");
     }
   };
 
@@ -84,7 +59,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
   };
 
   return (
-    <div ref={containerRef} className="max-w-7xl mx-auto pb-20 smooth-fade-in smooth-slide-up">
+    <div className="max-w-7xl mx-auto pb-20 smooth-slide-up">
       <ShareModal 
         isOpen={isShareModalOpen} 
         onClose={() => setIsShareModalOpen(false)} 
@@ -105,10 +80,9 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
            
            <button
              onClick={handleShare}
-             disabled={isShareLoading}
              className="flex items-center gap-2 px-4 py-2 bg-brand-600 border border-brand-600 shadow-sm rounded-full text-sm font-semibold text-white hover:bg-brand-700 hover:shadow-md smooth-hover disabled:opacity-70"
            >
-             {isShareLoading ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}
+             <Share2 size={16} />
              Share
            </button>
         </div>
@@ -160,14 +134,27 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
            </button>
            <button
              onClick={handleShare}
-             disabled={isShareLoading}
              className="inline-flex items-center gap-2 px-6 py-2.5 bg-brand-600 border border-brand-600 shadow-sm rounded-full text-sm font-semibold text-white hover:bg-brand-700 smooth-hover"
            >
-             {isShareLoading ? <Loader2 size={16} className="animate-spin" /> : <Share2 size={16} />}
+             <Share2 size={16} />
              Share
            </button>
         </div>
       </div>
+
+      {shareError && <p role="alert" className="mb-4 text-red-600 dark:text-red-300">{shareError}</p>}
+
+      {itinerary.days.length > 1 && (
+        <div className="mb-4 flex flex-wrap gap-2" aria-label="Map day">
+          {itinerary.days.map(day => (
+            <button key={day.day} type="button" aria-pressed={day.day === activeDay}
+              onClick={() => setActiveDay(day.day)}
+              className="rounded-full border px-4 py-2 aria-pressed:bg-brand-600 aria-pressed:text-white">
+              Day {day.day}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 relative">
         {/* Left Column: Itinerary Timeline */}
@@ -176,7 +163,6 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
             <div 
               key={day.day} 
               id={`day-${day.day}`}
-              onMouseEnter={() => setActiveDay(day.day)}
               className="scroll-mt-24"
             >
               <DaySection day={day} />
@@ -217,17 +203,24 @@ const getWeatherIcon = (type: string, size: number) => {
 };
 
 const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number; darkMode: boolean }> = ({ itinerary, activeDay, darkMode }) => {
-  const mapRef = useRef<any>(null);
+  const mapRef = useRef<L.Map | null>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
-  const layersRef = useRef<any[]>([]);
-  const tileLayerRef = useRef<any>(null);
+  const layersRef = useRef<L.Layer[]>([]);
+  const tileLayerRef = useRef<L.TileLayer | null>(null);
+
+  useEffect(() => () => {
+    mapRef.current?.remove();
+    mapRef.current = null;
+    tileLayerRef.current = null;
+    layersRef.current = [];
+  }, []);
 
   useEffect(() => {
-    if (!mapContainerRef.current || !window.L) return;
+    if (!mapContainerRef.current) return;
 
     // Initialize Map
     if (!mapRef.current) {
-      mapRef.current = window.L.map(mapContainerRef.current).setView([20.5937, 78.9629], 5);
+      mapRef.current = L.map(mapContainerRef.current).setView([20.5937, 78.9629], 5);
     }
 
     // Switch Tile Layer based on Dark Mode
@@ -243,7 +236,7 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number;
       ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
       : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
-    tileLayerRef.current = window.L.tileLayer(tileUrl, { attribution }).addTo(mapRef.current);
+    tileLayerRef.current = L.tileLayer(tileUrl, { attribution }).addTo(mapRef.current);
 
     // Clear existing markers/layers
     layersRef.current.forEach(layer => mapRef.current.removeLayer(layer));
@@ -266,7 +259,6 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number;
     });
 
     // Draw Markers and Route
-    const L = window.L;
     
     // Create icons
     const createIcon = (color: string, number?: number) => L.divIcon({
@@ -290,10 +282,14 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number;
       const isCurrentDay = day.day === activeDay;
       day.segments.forEach(segment => {
         if (segment.coordinates) {
+          const popup = document.createElement("div");
+          const title = document.createElement("strong");
+          title.textContent = segment.title;
+          popup.append(title, document.createElement("br"), segment.timeOfDay);
           const marker = L.marker([segment.coordinates.lat, segment.coordinates.lng], {
             icon: createIcon(isCurrentDay ? routeColor : (darkMode ? '#475569' : '#94a3b8'), isCurrentDay ? segmentCount : undefined),
             opacity: isCurrentDay ? 1 : 0.6
-          }).bindPopup(`<b>${segment.title}</b><br>${segment.timeOfDay}`);
+          }).bindPopup(popup);
           
           marker.addTo(mapRef.current);
           layersRef.current.push(marker);
@@ -306,9 +302,9 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number;
 
     // Fit bounds
     if (dayCoords.length > 0) {
-      mapRef.current.fitBounds(L.latLngBounds(dayCoords), { padding: [50, 50] });
+      mapRef.current.fitBounds(L.latLngBounds(dayCoords), { padding: [50, 50], maxZoom: 15 });
     } else if (allCoords.length > 0) {
-      mapRef.current.fitBounds(L.latLngBounds(allCoords), { padding: [50, 50] });
+      mapRef.current.fitBounds(L.latLngBounds(allCoords), { padding: [50, 50], maxZoom: 15 });
     }
 
   }, [itinerary, activeDay, darkMode]);
