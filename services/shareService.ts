@@ -16,6 +16,7 @@ const isSharedTrip = (value: unknown): value is SharedTrip => {
 
   return itinerary.days.every((day, index) =>
     isRecord(day) && day.day === index + 1 &&
+    (day.guide === undefined || (isRecord(day.guide) && hasTextFields(day.guide, ["city", "food", "hiddenGem", "activity"]))) &&
     Array.isArray(day.segments) && day.segments.length > 0 &&
     day.segments.every(segment => {
       if (!isRecord(segment) || !hasTextFields(segment, [
@@ -31,7 +32,8 @@ const isSharedTrip = (value: unknown): value is SharedTrip => {
     }) &&
     Array.isArray(day.suggestedStays) && day.suggestedStays.every(stay =>
       isRecord(stay) && hasTextFields(stay, ["name", "type", "priceRange", "description"]) &&
-      typeof stay.rating === "number" && Number.isFinite(stay.rating)
+      typeof stay.rating === "number" && Number.isFinite(stay.rating) &&
+      (stay.searchQuery === undefined || typeof stay.searchQuery === "string")
     )
   );
 };

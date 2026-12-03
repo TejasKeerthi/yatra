@@ -241,3 +241,28 @@
   .destination-tile-label { padding-inline: .45rem; }
   .destination-tile-label > svg { display: none; }
 }
+
+.trip-budget-filter { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin: 0 0 1.25rem; font-size: .9rem; font-weight: 750; }
+.trip-budget-filter select, .directory-filter select { min-height: 42px; border: 1px solid var(--line); border-radius: 8px; padding: .45rem .65rem; color: var(--ink); background: var(--surface); }
+.trip-map-panel { overflow: hidden; border: 1px solid var(--line); border-radius: 17px; background: var(--surface); scroll-margin-top: 1rem; }
+.trip-map-heading { padding: 1rem 1.05rem .7rem; }
+.trip-map-heading h2, .day-guide h3 { display: flex; align-items: center; gap: .45rem; font-weight: 800; font-size: 1.16rem; }
+.trip-map-heading p, .day-guide > p { color: var(--muted); font-size: .82rem; margin-top: .31rem; }
+.trip-map-days { display: flex; flex-wrap: wrap; gap: .4rem; padding: 0 1rem .7rem; }
+.trip-map-days .ui-button[aria-pressed=true] { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent); }
+.trip-map-canvas { height: clamp(300px, 53vh, 510px); min-width: 0; background: var(--subtle); isolation: isolate; }
+.trip-map-note { padding: .65rem 1rem; font-size: .8rem; color: var(--muted); }
+.trip-map-pin { width: 32px; height: 32px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 50%; color: white; background: #1b5545; font: bold 14px sans-serif; box-shadow: 0 2px 5px #0005; }
+.trip-day-heading { font-size: 1.28rem; font-weight: 850; margin-bottom: .75rem; }
+.trip-day-heading span { color: var(--muted); }
+.day-guide { display: grid; gap: .65rem; margin-block: 1.15rem; }
+.day-guide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; }
+.day-guide-grid > div, .stay-guidance { background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; }
+.stay-guidance { padding: .75rem; display: grid; align-content: start; gap: .4rem; font-size: .79rem; overflow-wrap: anywhere; }
+.stay-guidance span { font-size: .69rem; color: var(--accent-ink); font-weight: 800; }
+.stay-guidance h4 { font-weight: 800; }
+.stay-guidance p { color: var(--muted); }
+.stay-guidance a { display: flex; align-items: center; gap: .3rem; color: var(--accent); font-weight: 750; margin-top: .3rem; }
+.directory-filter select { max-width: 100%; min-width: 0; }
+.directory-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-bottom: .8rem; font-size: .88rem; font-weight: 750; }
+@media (max-width: 540px) { .day-guide-grid { grid-template-columns: minmax(0, 1fr); } }

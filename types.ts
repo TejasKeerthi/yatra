@@ -40,6 +40,14 @@ export interface Accommodation {
   rating: number;
   priceRange: string; // e.g. "₹2000 - ₹4000"
   description: string;
+  searchQuery?: string;
+}
+
+export interface DestinationGuide {
+  city: string;
+  food: string;
+  hiddenGem: string;
+  activity: string;
 }
 
 export interface ItinerarySegment {
@@ -66,6 +74,7 @@ export interface ItinerarySegment {
 
 export interface DayPlan {
   day: number;
+  guide?: DestinationGuide;
   segments: ItinerarySegment[];
   suggestedStays: Accommodation[]; // New field for hotels/camps
 }

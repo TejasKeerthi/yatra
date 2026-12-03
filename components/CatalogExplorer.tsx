@@ -28,9 +28,12 @@ interface ExplorerProps {
 }
 
 const pageSize = 12;
+const regions = [...new Set(catalogDestinations.map(destination => destination.region))].sort();
 
 export function CatalogHome({ onExplore }: { onExplore: (filters: CatalogFilters) => void }) {
   const [query, setQuery] = useState("");
+  const [region, setRegion] = useState("");
+  const destinations = catalogDestinations.filter(item => !region || item.region === region);
   const featured = catalog.find(attraction => attraction.name === "Taj Mahal") ?? catalog[0];
 
   return (
@@ -48,7 +51,7 @@ export function CatalogHome({ onExplore }: { onExplore: (filters: CatalogFilters
               onChange={event => setQuery(event.target.value)} />
             <button className="ui-button button-primary" type="submit">Explore <ArrowRight size={17} /></button>
           </form>
-          <div className="hero-counts"><strong>{catalog.length} attractions</strong><span aria-hidden="true">·</span>{catalogDestinations.length} destinations</div>
+          <div className="hero-counts"><strong>{catalog.length} attractions</strong><span aria-hidden="true">·</span>{catalogDestinations.length} destinations <span aria-hidden="true">·</span>{regions.length} states and UTs</div>
         </div>
         <figure className="catalog-hero-photo">
           <div className="photo-frame">
@@ -63,8 +66,15 @@ export function CatalogHome({ onExplore }: { onExplore: (filters: CatalogFilters
           <h2 id="destination-heading">Browse destinations</h2>
           <button type="button" className="ui-button button-outline" onClick={() => onExplore(emptyFilters)}>All attractions <ArrowRight size={16} /></button>
         </div>
+        <label className="directory-filter">
+          <span>State or union territory</span>
+          <select aria-label="State or union territory" value={region} onChange={event => setRegion(event.target.value)}>
+            <option value="">All of India</option>
+            {regions.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>
         <div className="destination-grid">
-          {catalogDestinations.map(destination => (
+          {destinations.map(destination => (
             <div className="destination-tile" key={destination.name}>
               <button type="button" className="photo-frame" onClick={() => onExplore({ ...emptyFilters, destination: destination.name })}
                 aria-label={`Explore ${destination.name}`}>

@@ -1,7 +1,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
-import { GeneratedItinerary, DayPlan, ItinerarySegment, Accommodation } from '../types';
-import { ArrowLeft, Sun, Sunset, Moon, Navigation, Coffee, Share2, Car, Footprints, FileDown, Utensils, Sparkles, Lightbulb, ShieldAlert, Wallet, MapPinPlus, TrainFront, Cloud, CloudRain, CloudLightning, CloudSnow, BedDouble, Tent } from 'lucide-react';
+import { GeneratedItinerary, DayPlan, ItinerarySegment } from '../types';
+import { ArrowLeft, ArrowUpRight, Map as MapIcon, Sun, Sunset, Moon, Navigation, Share2, Footprints, FileDown, Utensils, Sparkles, Lightbulb, ShieldAlert, Wallet, MapPinPlus, TrainFront, Cloud, CloudRain, CloudLightning, CloudSnow, BedDouble } from 'lucide-react';
 import { createTripLink } from '../services/shareService';
 import { downloadItineraryPDF } from '../services/pdfService';
 import { fetchWeather, WeatherData, getWeatherCondition } from '../services/weatherService';
@@ -20,6 +20,8 @@ interface ItineraryViewProps {
 
 export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locationName, onReset, onEdit, darkMode, coordinates }) => {
   const [activeDay, setActiveDay] = useState(1);
+  const [stayBudget, setStayBudget] = useState("");
+  const budgetOptions = [...new Set(itinerary.days.flatMap(day => day.suggestedStays.map(stay => stay.type)))];
   const [shareError, setShareError] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
@@ -74,6 +76,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
         <div className="itinerary-actions">
           <button type="button" className="ui-button button-outline" onClick={handleDownloadPDF}><FileDown size={17} /> Download PDF</button>
           <button type="button" className="ui-button button-primary" onClick={handleShare}><Share2 size={17} /> Share trip</button>
+          <button type="button" className="ui-button button-outline" onClick={() => document.getElementById("trip-map")?.scrollIntoView()}><MapIcon size={17} /> View trip map</button>
         </div>
         {weather && (
           <div className="trip-weather" aria-label="Destination weather">
@@ -91,16 +94,14 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
 
       {shareError && <p role="alert" className="mb-4 text-red-600 dark:text-red-300">{shareError}</p>}
 
-      {itinerary.days.length > 1 && (
-        <div className="mb-4 flex flex-wrap gap-2" aria-label="Map day">
-          {itinerary.days.map(day => (
-            <button key={day.day} type="button" aria-pressed={day.day === activeDay}
-              onClick={() => setActiveDay(day.day)}
-              className="rounded-full border px-4 py-2 aria-pressed:bg-brand-600 aria-pressed:text-white">
-              Day {day.day}
-            </button>
-          ))}
-        </div>
+      {budgetOptions.length > 0 && (
+        <label className="trip-budget-filter">
+          <span>Hotel budget per night</span>
+          <select aria-label="Hotel budget per night" value={stayBudget} onChange={event => setStayBudget(event.target.value)}>
+            <option value="">All budgets</option>
+            {budgetOptions.map(budget => <option key={budget}>{budget}</option>)}
+          </select>
+        </label>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 relative">
@@ -112,7 +113,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
               id={`day-${day.day}`}
               className="scroll-mt-24"
             >
-              <DaySection day={day} />
+              <DaySection day={day} budget={stayBudget} />
             </div>
           ))}
           
@@ -126,12 +127,21 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
           </div>
         </div>
 
-        {/* Right Column: Map (Sticky) */}
-        <div className="order-1 lg:order-2 lg:h-[min(70vh,640px)] lg:sticky lg:top-6">
-          <div className="h-[400px] lg:h-full w-full rounded-3xl overflow-hidden shadow-xl border border-slate-200 dark:border-slate-800 relative">
-            <MapComponent itinerary={itinerary} activeDay={activeDay} darkMode={darkMode} />
+        <section id="trip-map" className="trip-map-panel order-1 lg:order-2 lg:sticky lg:top-6" aria-labelledby="trip-map-title">
+          <div className="trip-map-heading">
+            <h2 id="trip-map-title"><MapIcon size={20} /> Trip map</h2>
+            <p>Numbered pins mark your stops. Lines show visit order.</p>
           </div>
-        </div>
+          {itinerary.days.length > 1 && (
+            <div className="trip-map-days" role="group" aria-label="Map day">
+              {[0, ...itinerary.days.map(day => day.day)].map(day => (
+                <button type="button" key={day} className="ui-button button-outline" aria-pressed={day === activeDay}
+                  onClick={() => setActiveDay(day)}>{day ? `Day ${day}` : "All days"}</button>
+              ))}
+            </div>
+          )}
+          <MapComponent itinerary={itinerary} activeDay={activeDay} darkMode={darkMode} />
+        </section>
       </div>
     </div>
   );
@@ -150,167 +160,137 @@ const getWeatherIcon = (type: string, size: number) => {
 };
 
 const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number; darkMode: boolean }> = ({ itinerary, activeDay, darkMode }) => {
+  const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const mapContainerRef = useRef<HTMLDivElement>(null);
-  const layersRef = useRef<L.Layer[]>([]);
-  const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const [tileIssue, setTileIssue] = useState(false);
 
-  useEffect(() => () => {
-    mapRef.current?.remove();
-    mapRef.current = null;
-    tileLayerRef.current = null;
-    layersRef.current = [];
+  useEffect(() => {
+    if (!mapContainer.current) return;
+    const map = L.map(mapContainer.current, { scrollWheelZoom: false }).setView([20.59, 78.96], 5);
+    mapRef.current = map;
+    const resize = new ResizeObserver(() => map.invalidateSize());
+    resize.observe(mapContainer.current);
+    return () => {
+      resize.disconnect();
+      map.remove();
+      mapRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
-    if (!mapContainerRef.current) return;
-
-    // Initialize Map
-    if (!mapRef.current) {
-      mapRef.current = L.map(mapContainerRef.current).setView([20.5937, 78.9629], 5);
-    }
-
-    // Switch Tile Layer based on Dark Mode
-    if (tileLayerRef.current) {
-      mapRef.current.removeLayer(tileLayerRef.current);
-    }
-
-    const tileUrl = darkMode 
-      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-      
-    const attribution = darkMode
-      ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-      : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-
-    tileLayerRef.current = L.tileLayer(tileUrl, { attribution }).addTo(mapRef.current);
-
-    // Clear existing markers/layers
-    layersRef.current.forEach(layer => mapRef.current.removeLayer(layer));
-    layersRef.current = [];
-
-    // Collect all coordinates for bounds
-    const allCoords: [number, number][] = [];
-    const dayCoords: [number, number][] = [];
-
-    itinerary.days.forEach(day => {
-      day.segments.forEach(segment => {
-        if (segment.coordinates) {
-          const point: [number, number] = [segment.coordinates.lat, segment.coordinates.lng];
-          allCoords.push(point);
-          if (day.day === activeDay) {
-            dayCoords.push(point);
-          }
-        }
+    const map = mapRef.current;
+    if (!map) return;
+    setTileIssue(false);
+    const osmUrl = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+    const cartoUrl = darkMode
+      ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+      : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png";
+    const osmCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+    const cartoCredit = `${osmCredit} &copy; <a href="https://carto.com/attributions">CARTO</a>`;
+    function tiles(useCarto: boolean) {
+      return L.tileLayer(useCarto ? cartoUrl : osmUrl, {
+        attribution: useCarto ? cartoCredit : osmCredit,
+        maxZoom: 19,
       });
-    });
-
-    // Draw Markers and Route
-    
-    // Create icons
-    const createIcon = (color: string, number?: number) => L.divIcon({
-      className: 'custom-div-icon',
-      html: `<div style="background-color: ${color}; width: 30px; height: 30px; border-radius: 50%; border: 3px solid ${darkMode ? '#1e293b' : 'white'}; box-shadow: 0 4px 6px rgba(0,0,0,0.1); display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; font-family: sans-serif;">${number || ''}</div>`,
-      iconSize: [30, 30],
-      iconAnchor: [15, 15]
-    });
-
-    const routeColor = darkMode ? '#2dd4bf' : '#0d9488';
-
-    // Draw current day route
-    if (dayCoords.length > 0) {
-      const polyline = L.polyline(dayCoords, { color: routeColor, weight: 4, opacity: 0.8, dashArray: '10, 10' }).addTo(mapRef.current);
-      layersRef.current.push(polyline);
     }
-
-    // Add markers
-    let segmentCount = 1;
-    itinerary.days.forEach(day => {
-      const isCurrentDay = day.day === activeDay;
-      day.segments.forEach(segment => {
-        if (segment.coordinates) {
-          const popup = document.createElement("div");
-          const title = document.createElement("strong");
-          title.textContent = segment.title;
-          popup.append(title, document.createElement("br"), segment.timeOfDay);
-          const marker = L.marker([segment.coordinates.lat, segment.coordinates.lng], {
-            icon: createIcon(isCurrentDay ? routeColor : (darkMode ? '#475569' : '#94a3b8'), isCurrentDay ? segmentCount : undefined),
-            opacity: isCurrentDay ? 1 : 0.6
-          }).bindPopup(popup);
-          
-          marker.addTo(mapRef.current);
-          layersRef.current.push(marker);
-          
-          if (isCurrentDay) segmentCount++;
-        }
+    let layer = tiles(darkMode);
+    layer.once("tileerror", () => {
+      layer.remove();
+      layer = tiles(!darkMode);
+      layer.on("tileerror", () => setTileIssue(true));
+      layer.on("load", (event: L.LeafletEvent) => {
+        if (event.target.getContainer()?.querySelector(".leaflet-tile-loaded")) setTileIssue(false);
       });
-      if (isCurrentDay) segmentCount = 1;
+      layer.addTo(map);
     });
+    layer.addTo(map);
+    return () => { layer.remove(); };
+  }, [darkMode]);
 
-    // Fit bounds
-    if (dayCoords.length > 0) {
-      mapRef.current.fitBounds(L.latLngBounds(dayCoords), { padding: [50, 50], maxZoom: 15 });
-    } else if (allCoords.length > 0) {
-      mapRef.current.fitBounds(L.latLngBounds(allCoords), { padding: [50, 50], maxZoom: 15 });
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const layer = L.layerGroup().addTo(map);
+    const bounds = L.latLngBounds([]);
+    const days = activeDay ? itinerary.days.filter(day => day.day === activeDay) : itinerary.days;
+    let number = 0;
+    for (const day of days) {
+      const path: L.LatLngExpression[] = [];
+      for (const segment of day.segments) {
+        if (!segment.coordinates) continue;
+        const point: L.LatLngExpression = [segment.coordinates.lat, segment.coordinates.lng];
+        path.push(point);
+        bounds.extend(point);
+        const label = document.createElement("span");
+        label.className = "trip-map-pin";
+        label.textContent = String(++number);
+        const popup = document.createElement("div");
+        const title = document.createElement("strong");
+        title.textContent = segment.title;
+        popup.append(title, document.createElement("br"), `Day ${day.day} · ${segment.timeOfDay}`);
+        L.marker(point, {
+          title: segment.title,
+          alt: segment.title,
+          icon: L.divIcon({ className: "trip-map-icon", html: label, iconSize: [32, 32], iconAnchor: [16, 16] }),
+        }).bindPopup(popup).addTo(layer);
+      }
+      if (path.length > 1) L.polyline(path, { color: "#167c62", weight: 4, dashArray: "7, 9" }).addTo(layer);
     }
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [38, 38], maxZoom: 15 });
+    return () => { layer.remove(); };
+  }, [itinerary, activeDay]);
 
-  }, [itinerary, activeDay, darkMode]);
-
-  return <div ref={mapContainerRef} className="w-full h-full bg-slate-100 dark:bg-slate-900" />;
-};
-
-const DaySection: React.FC<{ day: DayPlan }> = ({ day }) => {
   return (
-    <div className="relative">
-      <div className="mb-5">
-        <span className="inline-block px-6 py-2 bg-slate-900 dark:bg-slate-700 text-white text-xl font-bold rounded-r-full shadow-lg">
-          Day {day.day}
-        </span>
-      </div>
-
-      <div className="border-l-2 border-slate-200 dark:border-slate-800 ml-6 md:ml-10 space-y-12 pl-8 md:pl-12 pb-4 pt-2">
-        {day.segments.map((segment, idx) => (
-          <TimelineItem key={idx} segment={segment} index={idx} />
-        ))}
-
-        {/* Suggested Stays Section */}
-        {day.suggestedStays && day.suggestedStays.length > 0 && (
-          <div className="relative mt-8 pt-4">
-             {/* Connector Icon */}
-             <div className="absolute -left-[41px] md:-left-[59px] top-6 w-6 h-6 rounded-full bg-slate-200 dark:bg-slate-800 border-4 border-white dark:border-slate-900 z-20 flex items-center justify-center">
-                <BedDouble size={12} className="text-slate-500" />
-             </div>
-
-             <h4 className="text-sm font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-4 flex items-center gap-2">
-               <BedDouble size={16} /> Where to Rest
-             </h4>
-
-             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-               {day.suggestedStays.map((stay, idx) => (
-                 <div key={idx} className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-slate-100 dark:border-slate-700 shadow-sm flex flex-col hover:border-brand-200 dark:hover:border-brand-800 transition-colors group">
-                    <div className="flex justify-between items-start mb-2">
-                      <h5 className="font-bold text-slate-800 dark:text-slate-200 group-hover:text-brand-600 dark:group-hover:text-brand-400 transition-colors">{stay.name}</h5>
-                      <span className="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
-                        {stay.type}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 line-clamp-2">{stay.description}</p>
-                    <div className="mt-auto flex items-center justify-between text-xs">
-                       <span className="font-medium text-slate-700 dark:text-slate-300">{stay.priceRange}</span>
-                       <div className="flex items-center gap-1 text-amber-500">
-                         <span className="font-bold">{stay.rating}</span>
-                         <Sun size={10} className="fill-current" />
-                       </div>
-                    </div>
-                 </div>
-               ))}
-             </div>
-          </div>
-        )}
-      </div>
+    <div>
+      <div ref={mapContainer} className="trip-map-canvas" role="region" aria-label="Interactive itinerary map" />
+      {tileIssue && <p className="trip-map-note" role="status">The background map is temporarily unavailable. Stop pins are still visible.</p>}
     </div>
   );
 };
+
+function DaySection({ day, budget }: { day: DayPlan; budget: string }) {
+  const stays = budget ? day.suggestedStays.filter(stay => stay.type === budget) : day.suggestedStays;
+  return (
+    <section>
+      <h2 className="trip-day-heading">Day {day.day}{day.guide && <span> · {day.guide.city}</span>}</h2>
+      <div className="space-y-4">
+        {day.segments.map((segment, index) => <TimelineItem key={index} segment={segment} />)}
+      </div>
+      {day.guide && (
+        <div className="day-guide">
+          <h3>Explore beyond your stops</h3>
+          <div className="day-guide-grid">
+            <InfoBadge icon={<Utensils size={16} />} title="Local food" content={day.guide.food} />
+            <InfoBadge icon={<Sparkles size={16} />} title="Hidden gem" content={day.guide.hiddenGem} />
+            <InfoBadge icon={<Footprints size={16} />} title="Activity to try" content={day.guide.activity} />
+          </div>
+        </div>
+      )}
+      {day.suggestedStays.length > 0 && (
+        <div className="day-guide">
+          <h3><BedDouble size={18} /> Where to stay</h3>
+          {stays.some(stay => stay.searchQuery) && <p>Nightly targets are in INR. Check current prices and availability for your dates.</p>}
+          <div className="day-guide-grid">
+            {stays.map(stay => (
+              <article className="stay-guidance" key={stay.name}>
+                <span>{stay.type}</span>
+                <h4>{stay.name}</h4>
+                <strong>{stay.priceRange}</strong>
+                <p>{stay.description}</p>
+                {stay.rating > 0 && <p>Rating {stay.rating}</p>}
+                {stay.searchQuery && (
+                  <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stay.searchQuery)}`}
+                    rel="noreferrer" target="_blank">Find stays <ArrowUpRight size={15} /></a>
+                )}
+              </article>
+            ))}
+          </div>
+          {!stays.length && <p>No suggestions in this budget for this day.</p>}
+        </div>
+      )}
+    </section>
+  );
+}
 
 const InfoBadge: React.FC<{ icon: React.ReactNode; title: string; content?: string; colorClass?: string }> = ({ icon, title, content, colorClass = "bg-slate-50 text-slate-700 dark:bg-slate-700 dark:text-slate-300" }) => {
   if (!content) return null;
@@ -327,7 +307,7 @@ const InfoBadge: React.FC<{ icon: React.ReactNode; title: string; content?: stri
   );
 };
 
-const TimelineItem: React.FC<{ segment: ItinerarySegment; index: number }> = ({ segment, index }) => {
+const TimelineItem: React.FC<{ segment: ItinerarySegment }> = ({ segment }) => {
   const getIcon = (time: string) => {
     const t = time.toLowerCase();
     if (t.includes('morning')) return <Sun className="text-amber-500" size={20} />;
@@ -337,22 +317,7 @@ const TimelineItem: React.FC<{ segment: ItinerarySegment; index: number }> = ({ 
   };
 
   return (
-    <div className="relative group">
-      {/* Travel Estimate (On Line) */}
-      {segment.travelEstimate && index > 0 && (
-        <div className="absolute -top-10 -left-[20px] md:-left-[20px] flex items-center gap-2 z-0">
-          <div className="bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-xs font-semibold px-3 py-1 rounded-full border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 shadow-sm whitespace-nowrap">
-            {segment.travelEstimate.toLowerCase().includes('walk') ? <Footprints size={12} /> : <Car size={12} />}
-            {segment.travelEstimate}
-          </div>
-        </div>
-      )}
-
-      {/* Connector Dot */}
-      <div className="absolute -left-[41px] md:-left-[59px] top-6 w-6 h-6 rounded-full bg-white dark:bg-slate-900 border-4 border-brand-200 dark:border-brand-900 group-hover:border-brand-500 dark:group-hover:border-brand-500 transition-colors z-20 flex items-center justify-center shadow-sm">
-        <div className="w-2 h-2 bg-brand-500 rounded-full" />
-      </div>
-
+    <div>
       <div className="bg-white dark:bg-slate-800 p-6 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm hover:shadow-md transition-shadow">
         
         {/* Header */}
@@ -381,6 +346,7 @@ const TimelineItem: React.FC<{ segment: ItinerarySegment; index: number }> = ({ 
           {segment.description}
         </p>
 
+        {segment.travelEstimate && <p className="mb-3 text-sm">{segment.travelEstimate}</p>}
         {/* Insights Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <InfoBadge 

@@ -76,6 +76,17 @@ export const downloadItineraryPDF = (itinerary: GeneratedItinerary, locationName
       y += 6; // Spacing between segments
     });
     
+    if (day.guide) {
+      addText(`Local guide - ${day.guide.city}`, 12, "bold");
+      addBullet("Food to try", day.guide.food);
+      addBullet("Hidden gem", day.guide.hiddenGem);
+      addBullet("Activity", day.guide.activity);
+    }
+    if (day.suggestedStays.length) {
+      addText("Where to stay", 12, "bold");
+      day.suggestedStays.forEach(stay => addBullet(stay.type, `${stay.name} - ${stay.priceRange}. ${stay.description}`));
+    }
+
     y += 5; // Spacing between days
   });
 

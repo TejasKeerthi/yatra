@@ -7,15 +7,21 @@ export function AttractionPhoto({ attraction, eager = false, decorative = false 
   eager?: boolean;
   decorative?: boolean;
 }) {
-  const [failedUrl, setFailedUrl] = useState<string>();
+  const [failure, setFailure] = useState<{ source: string; attempts: number }>();
   const source = attraction.photo?.url;
-  return source && source !== failedUrl ? (
+  const attempts = failure?.source === source ? failure?.attempts ?? 0 : 0;
+  const alternate = source?.replace(
+    /^https:\/\/(thumb|upload)\.wikimedia\.org\/wikipedia\/commons\/thumb\//,
+    (_, host: string) => `https://${host === "thumb" ? "upload" : "thumb"}.wikimedia.org/wikipedia/commons/thumb/`,
+  );
+  const displayUrl = attempts === 0 ? source : attempts === 1 && alternate !== source ? alternate : undefined;
+  return displayUrl && source ? (
     <img
       alt={decorative ? "" : attraction.name}
-      src={source}
+      src={displayUrl}
       loading={eager ? "eager" : "lazy"}
       decoding="async"
-      onError={() => setFailedUrl(source)}
+      onError={() => setFailure({ source, attempts: attempts + 1 })}
     />
   ) : (
     <div className="photo-placeholder" aria-hidden={decorative || undefined}>

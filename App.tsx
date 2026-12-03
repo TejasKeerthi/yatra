@@ -3,6 +3,7 @@ import { Compass, MapPin, Moon, Sun } from "lucide-react";
 import { AttractionDetailsModal } from "./components/AttractionDetailsModal";
 import { CatalogExplorer, CatalogHome, emptyFilters, type CatalogFilters } from "./components/CatalogExplorer";
 import { catalog, planFromCatalog, searchCatalog, usesCatalog } from "./services/catalogPlanner";
+import { addMissingTripGuides } from "./services/destinationGuides";
 import { getSharedTrip } from "./services/shareService";
 import type { Attraction, GeneratedItinerary } from "./types";
 import "./catalog.css";
@@ -69,7 +70,7 @@ function AppContent() {
       }
       setActivePlace(null);
       setTripLabel(trip.location);
-      setItinerary(trip.itinerary);
+      setItinerary(addMissingTripGuides(trip.itinerary, trip.location));
       setView("itinerary");
     };
     openTrip();

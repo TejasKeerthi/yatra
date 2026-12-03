@@ -1,6 +1,7 @@
 import { Attraction, GeneratedItinerary } from "../types";
 
 import { catalogEntries } from "./catalogData";
+import { getDestinationGuide } from "./destinationGuides";
 
 export const usesCatalog = !import.meta.env.VITE_GEMINI_API_KEY?.trim();
 export const catalog: Attraction[] = catalogEntries.map(entry => ({
@@ -61,10 +62,12 @@ export const planFromCatalog = (query: string, attractions: Attraction[]): Gener
   }
 
   for (const [city, group] of groups) {
+    const { guide, stays } = getDestinationGuide(city);
     for (let index = 0; index < group.length; index += times.length) {
       days.push({
         day: days.length + 1,
-        suggestedStays: [],
+        guide,
+        suggestedStays: stays,
         segments: group.slice(index, index + times.length).map((attraction, slot) => {
           return {
             timeOfDay: times[slot],
@@ -75,7 +78,7 @@ export const planFromCatalog = (query: string, attractions: Attraction[]): Gener
             foodRecommendations: "",
             hiddenGems: "",
             insiderTips: "Confirm current opening hours before visiting.",
-            transportation: "",
+            transportation: "Check the route from your previous stop and allow time for transfers.",
             travelEstimate: attraction.estimatedTime ? `Time at stop: ${attraction.estimatedTime}` : "",
             safety: "",
             budget: "",
