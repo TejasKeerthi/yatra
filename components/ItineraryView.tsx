@@ -1,7 +1,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { GeneratedItinerary, DayPlan, ItinerarySegment, Accommodation } from '../types';
-import { Map as MapIcon, Sun, Sunset, Moon, Navigation, Coffee, Share2, Car, Footprints, FileDown, Utensils, Sparkles, Lightbulb, ShieldAlert, Wallet, MapPinPlus, TrainFront, Cloud, CloudRain, CloudLightning, CloudSnow, BedDouble, Tent } from 'lucide-react';
+import { ArrowLeft, Sun, Sunset, Moon, Navigation, Coffee, Share2, Car, Footprints, FileDown, Utensils, Sparkles, Lightbulb, ShieldAlert, Wallet, MapPinPlus, TrainFront, Cloud, CloudRain, CloudLightning, CloudSnow, BedDouble, Tent } from 'lucide-react';
 import { createTripLink } from '../services/shareService';
 import { downloadItineraryPDF } from '../services/pdfService';
 import { fetchWeather, WeatherData, getWeatherCondition } from '../services/weatherService';
@@ -13,11 +13,12 @@ interface ItineraryViewProps {
   itinerary: GeneratedItinerary;
   locationName: string;
   onReset: () => void;
+  onEdit?: () => void;
   darkMode: boolean;
   coordinates?: { lat: number; lng: number }; // Used for weather
 }
 
-export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locationName, onReset, darkMode, coordinates }) => {
+export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locationName, onReset, onEdit, darkMode, coordinates }) => {
   const [activeDay, setActiveDay] = useState(1);
   const [shareError, setShareError] = useState<string | null>(null);
   const [shareUrl, setShareUrl] = useState<string | null>(null);
@@ -66,80 +67,26 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
         url={shareUrl || ''} 
       />
 
-      {/* Header with Weather */}
-      <div className="relative mb-8 md:mb-12">
-        {/* Buttons (Desktop) */}
-        <div className="absolute top-0 right-0 hidden md:flex items-center gap-2">
-           <button
-             onClick={handleDownloadPDF}
-             className="flex items-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm rounded-full text-sm font-semibold text-slate-700 dark:text-slate-300 hover:text-brand-600 dark:hover:text-brand-400 hover:border-brand-200 dark:hover:border-brand-800 hover:shadow-md smooth-hover"
-           >
-             <FileDown size={16} />
-             PDF
-           </button>
-           
-           <button
-             onClick={handleShare}
-             className="flex items-center gap-2 px-4 py-2 bg-brand-600 border border-brand-600 shadow-sm rounded-full text-sm font-semibold text-white hover:bg-brand-700 hover:shadow-md smooth-hover disabled:opacity-70"
-           >
-             <Share2 size={16} />
-             Share
-           </button>
+      <div className="itinerary-heading">
+        {onEdit && <button type="button" className="back-link" onClick={onEdit}><ArrowLeft size={17} /> Edit stops</button>}
+        <h1>{itinerary.title}</h1>
+        <p>{itinerary.overview}</p>
+        <div className="itinerary-actions">
+          <button type="button" className="ui-button button-outline" onClick={handleDownloadPDF}><FileDown size={17} /> Download PDF</button>
+          <button type="button" className="ui-button button-primary" onClick={handleShare}><Share2 size={17} /> Share trip</button>
         </div>
-
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="text-center md:text-left w-full md:w-auto">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-800 dark:text-brand-300 text-sm font-medium mb-4">
-              <MapIcon size={16} />
-              <span>Trip to {locationName}</span>
-            </div>
-            <h2 className="text-3xl md:text-5xl font-bold text-slate-900 dark:text-white mb-4">{itinerary.title}</h2>
-            <p className="text-lg text-slate-600 dark:text-slate-400 max-w-2xl leading-relaxed">{itinerary.overview}</p>
+        {weather && (
+          <div className="trip-weather" aria-label="Destination weather">
+            <span>
+              {getWeatherIcon(getWeatherCondition(weather.current.weatherCode).iconType, 18)}
+              <strong>{weather.current.temperature}°C</strong> Now
+            </span>
+            {weather.forecast.map((day, index) => (
+              <span key={index}>{day.date} <strong>{day.maxTemp}°</strong>
+                {getWeatherIcon(getWeatherCondition(day.weatherCode).iconType, 16)}</span>
+            ))}
           </div>
-
-          {/* Weather Widget */}
-          {weather && (
-            <div className="w-full md:w-auto flex-shrink-0 bg-white/60 dark:bg-slate-800/60 backdrop-blur-md border border-white/40 dark:border-slate-700 p-4 rounded-2xl shadow-sm smooth-fade-in smooth-scale-in">
-              <div className="flex items-center gap-4 mb-3">
-                <div className="flex items-center gap-2">
-                   {getWeatherIcon(getWeatherCondition(weather.current.weatherCode).iconType, 32)}
-                   <div>
-                     <div className="text-3xl font-bold text-slate-800 dark:text-white">{weather.current.temperature}°</div>
-                     <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Current</div>
-                   </div>
-                </div>
-                <div className="h-8 w-px bg-slate-200 dark:bg-slate-700 mx-2" />
-                <div className="flex gap-4">
-                  {weather.forecast.map((day, idx) => (
-                    <div key={idx} className="text-center smooth-hover">
-                      <div className="text-xs font-bold text-slate-400 mb-1">{day.date}</div>
-                      {getWeatherIcon(getWeatherCondition(day.weatherCode).iconType, 20)}
-                      <div className="text-xs font-medium text-slate-700 dark:text-slate-300 mt-1">{day.maxTemp}°</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Mobile Buttons */}
-        <div className="md:hidden mt-6 flex justify-center gap-3">
-           <button
-             onClick={handleDownloadPDF}
-             className="inline-flex items-center gap-2 px-6 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm rounded-full text-sm font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 smooth-hover"
-           >
-             <FileDown size={16} />
-             PDF
-           </button>
-           <button
-             onClick={handleShare}
-             className="inline-flex items-center gap-2 px-6 py-2.5 bg-brand-600 border border-brand-600 shadow-sm rounded-full text-sm font-semibold text-white hover:bg-brand-700 smooth-hover"
-           >
-             <Share2 size={16} />
-             Share
-           </button>
-        </div>
+        )}
       </div>
 
       {shareError && <p role="alert" className="mb-4 text-red-600 dark:text-red-300">{shareError}</p>}
@@ -180,7 +127,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
         </div>
 
         {/* Right Column: Map (Sticky) */}
-        <div className="order-1 lg:order-2 lg:h-[calc(100vh-120px)] lg:sticky lg:top-24">
+        <div className="order-1 lg:order-2 lg:h-[min(70vh,640px)] lg:sticky lg:top-6">
           <div className="h-[400px] lg:h-full w-full rounded-3xl overflow-hidden shadow-xl border border-slate-200 dark:border-slate-800 relative">
             <MapComponent itinerary={itinerary} activeDay={activeDay} darkMode={darkMode} />
           </div>
@@ -315,7 +262,7 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number;
 const DaySection: React.FC<{ day: DayPlan }> = ({ day }) => {
   return (
     <div className="relative">
-      <div className="sticky top-24 lg:top-4 z-30 mb-8">
+      <div className="mb-5">
         <span className="inline-block px-6 py-2 bg-slate-900 dark:bg-slate-700 text-white text-xl font-bold rounded-r-full shadow-lg">
           Day {day.day}
         </span>

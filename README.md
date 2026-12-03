@@ -1,6 +1,6 @@
 # Yatra
 
-Yatra is an India travel planner built with React, TypeScript, Vite, and Leaflet. The [GitHub Pages demo](https://tejaskeerthi.github.io/yatra/) uses a built-in catalog and guest access.
+Yatra is an India travel planner built with React, TypeScript, Vite, and Leaflet. The [GitHub Pages demo](https://tejaskeerthi.github.io/yatra/) uses a built-in catalog of 119 attractions across 21 destinations, with credited Wikimedia Commons photographs.
 
 ## Run locally
 
@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL shown by Vite. In catalog mode, try **Jaipur**, **Delhi**, or **Agra**. Select attractions to create an itinerary, see the stops on a map, and export it to PDF. Share links include the itinerary and open in another browser without an account.
+Open the URL shown by Vite. Try **Jaipur**, **Goa**, or **Kochi**. Filter by destination and category, add attractions across searches, and reorder your stops in the trip panel. Yatra divides the itinerary by destination and supports a map and PDF export. Share links include the itinerary and open in another browser without an account.
 
 ```sh
 npm exec tsc -- --noEmit

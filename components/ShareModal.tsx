@@ -90,7 +90,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, url }) 
               aria-label="Trip link"
               readOnly 
               value={url}
-              className="flex-1 bg-transparent text-sm text-slate-600 dark:text-slate-300 outline-none px-2 font-medium truncate"
+              className="min-w-0 flex-1 bg-transparent text-sm text-slate-600 dark:text-slate-300 outline-none px-2 font-medium truncate"
             />
             <button
               onClick={handleCopy}

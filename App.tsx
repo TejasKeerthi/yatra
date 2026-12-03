@@ -1,525 +1,210 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { Search, MapPin, Sparkles, ArrowRight, Loader2, LogOut, User as UserIcon, Info, Moon, Sun, Plane, Map } from 'lucide-react';
-import { AppState, Attraction, GeneratedItinerary } from './types';
-import { searchAttractionsInLocation, generateTripItinerary } from './services/geminiService';
-import { getSharedTrip } from './services/shareService';
-import { catalogCities, planFromCatalog, searchCatalog, usesCatalog } from './services/catalogPlanner';
-import { AttractionCard } from './components/AttractionCard';
-import { AttractionDetailsModal } from './components/AttractionDetailsModal';
-import { ItineraryView } from './components/ItineraryView';
-import { LoginPage } from './components/LoginPage';
-import { useSmoothScroll } from './hooks/useSmoothScroll';
+import React, { lazy, Suspense, useEffect, useState } from "react";
+import { Compass, MapPin, Moon, Sun } from "lucide-react";
+import { AttractionDetailsModal } from "./components/AttractionDetailsModal";
+import { CatalogExplorer, CatalogHome, emptyFilters, type CatalogFilters } from "./components/CatalogExplorer";
+import { catalog, planFromCatalog, searchCatalog, usesCatalog } from "./services/catalogPlanner";
+import { getSharedTrip } from "./services/shareService";
+import type { Attraction, GeneratedItinerary } from "./types";
+import "./catalog.css";
 
-// --- Hero Slideshow Component ---
-const HERO_IMAGES = [
-  "https://images.unsplash.com/photo-1595053826286-2e5960912c8d?q=80&w=2070&auto=format&fit=crop", // India Gate (Delhi)
-  "https://images.unsplash.com/photo-1564507592333-c60657eea523?q=80&w=2071&auto=format&fit=crop", // Taj Mahal (Agra)
-  "https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?q=80&w=2071&auto=format&fit=crop", // Kerala Backwaters
-  "https://images.unsplash.com/photo-1477587458883-47145ed94245?q=80&w=2067&auto=format&fit=crop", // Hawa Mahal (Jaipur)
-  "https://images.unsplash.com/photo-1514222134-b57cbb8ce073?q=80&w=2000&auto=format&fit=crop"   // Golden Temple (Amritsar)
-];
+type View = "home" | "explore" | "itinerary";
+const draftKey = "yatra-trip-draft";
+const ItineraryView = lazy(() => import("./components/ItineraryView").then(module => ({ default: module.ItineraryView })));
 
-const HeroSlideshow: React.FC = () => {
-  const [index, setIndex] = useState(0);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setIndex((prev) => (prev + 1) % HERO_IMAGES.length);
-    }, 5000);
-    return () => clearInterval(timer);
-  }, []);
-
-  return (
-    <div className="absolute inset-0 z-0 overflow-hidden">
-      {HERO_IMAGES.map((img, i) => (
-        <div
-          key={i}
-          className={`absolute inset-0 transition-opacity duration-[2000ms] ease-in-out ${i === index ? 'opacity-100' : 'opacity-0'}`}
-        >
-          <img 
-            src={img} 
-            alt="Hero Background" 
-            className="w-full h-full object-cover animate-ken-burns"
-          />
-          {/* Gradients to make text readable */}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-slate-900/40 to-slate-900/30" />
-          <div className="absolute inset-0 bg-black/20" />
-        </div>
-      ))}
-    </div>
-  );
-};
-
-// --- Dynamic Loading Component ---
-const LoadingScreen: React.FC<{ messages: string[] }> = ({ messages }) => {
-  const [msgIndex, setMsgIndex] = useState(0);
-  const [progress, setProgress] = useState(0);
-
-  useEffect(() => {
-    // Rotate messages every 2 seconds
-    const msgTimer = setInterval(() => {
-      setMsgIndex((prev) => (prev + 1) % messages.length);
-    }, 2000);
-
-    // Fake progress bar
-    const progressTimer = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 95) return prev;
-        // Slower progress as it gets higher
-        const increment = Math.max(0.5, (100 - prev) / 40);
-        return prev + increment;
-      });
-    }, 100);
-
-    return () => {
-      clearInterval(msgTimer);
-      clearInterval(progressTimer);
-    };
-  }, [messages]);
-
-  return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] animate-fade-in z-10 relative px-4 text-center">
-      <div className="relative mb-8">
-        <div className="absolute inset-0 bg-brand-400/30 rounded-full blur-2xl animate-pulse"></div>
-        <div className="relative w-24 h-24 bg-white/10 backdrop-blur-md rounded-full border border-white/20 flex items-center justify-center shadow-2xl">
-           <Plane className="text-brand-400 animate-pulse" size={40} />
-           <div className="absolute inset-0 border-t-2 border-brand-400 rounded-full animate-spin"></div>
-        </div>
-      </div>
-      
-      <h3 className="text-3xl font-bold text-slate-800 dark:text-slate-100 drop-shadow-sm mb-2 h-10 transition-all duration-300">
-        {messages[msgIndex]}
-      </h3>
-      
-      <div className="w-full max-w-xs h-1.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden mt-6">
-        <div 
-          className="h-full bg-gradient-to-r from-brand-400 to-brand-600 transition-all duration-100 ease-out"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-    </div>
-  );
-};
-
-// Error Boundary Component to prevent white screen crashes
-interface ErrorBoundaryProps {
-  children: React.ReactNode;
+function loadDraft(): Attraction[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(draftKey) || "[]");
+    return Array.isArray(ids) ? [...new Set(ids)].flatMap(id => catalog.find(item => item.id === id) ?? []) : [];
+  } catch {
+    return [];
+  }
 }
 
-interface ErrorBoundaryState {
-  hasError: boolean;
-  error: Error | null;
+function clearTripLink() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("trip");
+  if (new URLSearchParams(url.hash.slice(1)).has("trip")) url.hash = "";
+  window.history.replaceState({}, "", url);
 }
 
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  constructor(props: ErrorBoundaryProps) {
-    super(props);
-    this.state = { hasError: false, error: null };
-  }
-
-  static getDerivedStateFromError(error: Error) {
-    return { hasError: true, error };
-  }
-
-  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error('Error boundary caught:', error, errorInfo);
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div style={{ padding: '40px', textAlign: 'center', fontFamily: 'sans-serif' }}>
-          <h1>⚠️ Something went wrong</h1>
-          <p>{this.state.error?.message}</p>
-          <button onClick={() => window.location.reload()}>Reload Page</button>
-        </div>
-      );
+function AppContent() {
+  const [view, setView] = useState<View>("home");
+  const [filters, setFilters] = useState<CatalogFilters>(emptyFilters);
+  const [aiResults, setAiResults] = useState<Attraction[] | null>(null);
+  const [selected, setSelected] = useState(loadDraft);
+  const [activePlace, setActivePlace] = useState<Attraction | null>(null);
+  const [itinerary, setItinerary] = useState<GeneratedItinerary | null>(null);
+  const [tripLabel, setTripLabel] = useState("");
+  const [isSharedTrip, setIsSharedTrip] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState("");
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return (localStorage.getItem("theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+    } catch {
+      return false;
     }
-
-    return this.props.children;
-  }
-}
-
-const AppContent: React.FC = () => {
-  // Initialize smooth scrolling
-  useSmoothScroll();
-
-  // Auth State
-  const [guest, setGuest] = useState(() => {
-    const trip = new URLSearchParams(window.location.hash.slice(1)).get('trip');
-    return Boolean(trip);
   });
 
-  // App Logic State
-  const [appState, setAppState] = useState<AppState>(AppState.IDLE);
-  const [location, setLocation] = useState('');
-  const [attractions, setAttractions] = useState<Attraction[]>([]);
-  const [selectedAttractions, setSelectedAttractions] = useState<Attraction[]>([]);
-  const [viewingAttraction, setViewingAttraction] = useState<Attraction | null>(null);
-  const [itinerary, setItinerary] = useState<GeneratedItinerary | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  // Theme State
-  const [darkMode, setDarkMode] = useState(false);
-
-  // Initialize Theme
   useEffect(() => {
-    const savedTheme = localStorage.getItem('theme');
-    const systemPrefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    
-    if (savedTheme === 'dark' || (!savedTheme && systemPrefersDark)) {
-      setDarkMode(true);
-      document.documentElement.classList.add('dark');
-    } else {
-      setDarkMode(false);
-      document.documentElement.classList.remove('dark');
-    }
-  }, []);
+    document.documentElement.classList.toggle("dark", darkMode);
+    try { localStorage.setItem("theme", darkMode ? "dark" : "light"); } catch { /* Theme still applies. */ }
+  }, [darkMode]);
 
-  const toggleTheme = () => {
-    if (darkMode) {
-      document.documentElement.classList.remove('dark');
-      localStorage.setItem('theme', 'light');
-      setDarkMode(false);
-    } else {
-      document.documentElement.classList.add('dark');
-      localStorage.setItem('theme', 'dark');
-      setDarkMode(true);
-    }
-  };
+  useEffect(() => {
+    try { localStorage.setItem(draftKey, JSON.stringify(selected.map(place => place.id))); } catch { /* In-memory draft remains. */ }
+  }, [selected]);
 
   useEffect(() => {
     const openTrip = () => {
-      const tripId = new URLSearchParams(window.location.search).get('trip');
-      const shared = new URLSearchParams(window.location.hash.slice(1)).get('trip');
-      if (!shared && (!guest || !tripId)) return;
-
-      if (shared) setGuest(true);
-      const result = getSharedTrip(tripId, shared);
-      if (result) {
-        setItinerary(result.itinerary);
-        setLocation(result.location);
-        setAppState(AppState.VIEWING_PLAN);
-        setError(null);
-      } else {
-        setAppState(AppState.IDLE);
-        setError("The shared trip could not be found.");
-      }
-    };
-
-    openTrip();
-    window.addEventListener('hashchange', openTrip);
-    return () => window.removeEventListener('hashchange', openTrip);
-  }, [guest]);
-
-  // Handlers
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!location.trim()) return;
-
-    setAppState(AppState.SEARCHING);
-    setError(null);
-    try {
-      const query = location.trim();
-      const results = usesCatalog ? searchCatalog(query) : await searchAttractionsInLocation(query);
-      if (!results.length) {
-        setError(`No catalog matches. Try ${catalogCities.join(', ')}.`);
-        setAppState(AppState.IDLE);
+      const legacyId = new URLSearchParams(window.location.search).get("trip");
+      const payload = new URLSearchParams(window.location.hash.slice(1)).get("trip");
+      if (!legacyId && !payload) return;
+      const trip = getSharedTrip(legacyId, payload);
+      setError(trip ? null : "The shared trip could not be found.");
+      setIsSharedTrip(Boolean(trip));
+      if (!trip) {
+        setView("home");
         return;
       }
-      setLocation(query);
-      setAttractions(results);
-      setAppState(AppState.SELECTING);
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Unknown error';
-      
-      // Check if it's an API key error
-      if (errorMsg.includes('API key') || errorMsg.includes('VITE_GEMINI_API_KEY')) {
-        setError("AI features are unavailable because the Gemini API key is missing or invalid.");
-      } else if (errorMsg.includes('Empty response') || errorMsg.includes('JSON')) {
-        setError("AI service error - please try again in a moment or try a different location.");
-      } else {
-        setError("Failed to find attractions. Check your connection or try a different city.");
-      }
-      
-      console.error("Search error:", errorMsg);
-      setAppState(AppState.IDLE);
-    }
-  };
-
-  const toggleAttraction = useCallback((attraction: Attraction) => {
-    setSelectedAttractions(prev => {
-      const exists = prev.find(a => a.id === attraction.id);
-      if (exists) {
-        return prev.filter(a => a.id !== attraction.id);
-      }
-      return [...prev, attraction];
-    });
+      setActivePlace(null);
+      setTripLabel(trip.location);
+      setItinerary(trip.itinerary);
+      setView("itinerary");
+    };
+    openTrip();
+    window.addEventListener("hashchange", openTrip);
+    return () => window.removeEventListener("hashchange", openTrip);
   }, []);
 
-  const handleGenerateItinerary = async () => {
-    if (selectedAttractions.length === 0) return;
-
-    setAppState(AppState.PLANNING);
+  function navigate(next: View) {
+    clearTripLink();
     setError(null);
-    try {
-      const plan = usesCatalog
-        ? planFromCatalog(location, selectedAttractions)
-        : await generateTripItinerary(location, selectedAttractions);
-      setItinerary(plan);
-      setAppState(AppState.VIEWING_PLAN);
-    } catch (err) {
-      const errorMsg = err instanceof Error ? err.message : 'Unknown error';
-      
-      if (errorMsg.includes('API key') || errorMsg.includes('VITE_GEMINI_API_KEY')) {
-        setError("AI features are unavailable because the Gemini API key is missing or invalid.");
-      } else {
-        setError("Failed to create itinerary. AI might be busy, please try again.");
+    setActivePlace(null);
+    setView(next);
+    window.scrollTo(0, 0);
+  }
+
+  async function explore(next: CatalogFilters) {
+    setFilters(next);
+    setAiResults(null);
+    navigate("explore");
+    if (!usesCatalog && next.query && !searchCatalog(next.query).length) {
+      setLoading("Finding attractions…");
+      try {
+        const { searchAttractionsInLocation } = await import("./services/geminiService");
+        const attractions = await searchAttractionsInLocation(next.query);
+        setAiResults(attractions);
+      } catch {
+        setError("AI search is unavailable. Try a destination in the catalog.");
+      } finally {
+        setLoading("");
       }
-      
-      console.error("Itinerary generation error:", errorMsg);
-      setAppState(AppState.SELECTING);
     }
-  };
+  }
 
-  const handleReset = () => {
-    const url = new URL(window.location.href);
-    url.searchParams.delete('trip');
-    if (new URLSearchParams(url.hash.slice(1)).has('trip')) url.hash = '';
-    window.history.replaceState({}, '', url);
-    setAppState(AppState.IDLE);
-    setViewingAttraction(null);
-    setLocation('');
-    setAttractions([]);
-    setSelectedAttractions([]);
-    setItinerary(null);
-    setError(null);
-  };
+  function toggle(attraction: Attraction) {
+    setSelected(current => current.some(place => place.id === attraction.id)
+      ? current.filter(place => place.id !== attraction.id)
+      : [...current, attraction]);
+  }
 
-  const handleLogout = () => {
-    handleReset();
-    setGuest(false);
-  };
+  function move(index: number, direction: number) {
+    setSelected(current => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+  }
 
-  if (!guest) {
-    return <LoginPage onGuestAccess={() => setGuest(true)} darkMode={darkMode} toggleTheme={toggleTheme} />;
+  async function createItinerary() {
+    if (!selected.length) return;
+    const destinations = [...new Set(selected.flatMap(place => place.city ? [place.city] : []))];
+    const label = destinations.length > 1 ? "India" : destinations[0] ?? (filters.query || "India");
+    try {
+      let plan: GeneratedItinerary;
+      if (usesCatalog || selected.every(place => place.city)) {
+        plan = planFromCatalog(label, selected);
+      } else {
+        setLoading("Building your itinerary…");
+        const { generateTripItinerary } = await import("./services/geminiService");
+        plan = await generateTripItinerary(label, selected);
+      }
+      setTripLabel(label);
+      setItinerary(plan);
+      setIsSharedTrip(false);
+      navigate("itinerary");
+    } catch {
+      setError("The itinerary couldn’t be created. Please try again.");
+    } finally {
+      setLoading("");
+    }
   }
 
   return (
-    <div className={`min-h-screen font-sans selection:bg-brand-200 selection:text-brand-900 transition-colors duration-500 ${appState === AppState.IDLE ? 'overflow-hidden' : 'bg-slate-50 dark:bg-slate-950'}`}>
-      
-      {/* Background for IDLE state only */}
-      {appState === AppState.IDLE && <HeroSlideshow />}
-
-      {/* Details Modal */}
-      {viewingAttraction && (
-        <AttractionDetailsModal 
-          attraction={viewingAttraction}
-          isOpen={!!viewingAttraction}
-          onClose={() => setViewingAttraction(null)}
-          isSelected={selectedAttractions.some(a => a.id === viewingAttraction.id)}
-          onToggle={toggleAttraction}
-        />
-      )}
-
-      {/* Navbar */}
-      <header className={`fixed top-0 w-full z-40 transition-all duration-300 ${appState === AppState.IDLE ? 'bg-transparent py-6' : 'glass-panel border-b border-white/10 dark:border-slate-800 py-3'}`}>
-        <div className="max-w-7xl mx-auto px-6 flex items-center justify-between">
-          
-          <div className="flex items-center gap-2 cursor-pointer group" onClick={handleReset}>
-            <div className="w-10 h-10 bg-brand-600 rounded-xl flex items-center justify-center text-white font-bold text-xl shadow-lg shadow-brand-500/30 group-hover:scale-105 transition-transform">
-              Y
-            </div>
-            <span className={`font-bold text-2xl tracking-tight hidden sm:block ${appState === AppState.IDLE ? 'text-white' : 'text-slate-800 dark:text-white'}`}>Yatra</span>
-          </div>
-
-          <div className="flex items-center gap-4">
-            
-            <button
-              onClick={toggleTheme}
-              aria-label="Toggle color theme"
-              className={`p-2.5 rounded-full transition-colors backdrop-blur-md ${appState === AppState.IDLE ? 'bg-white/10 text-white hover:bg-white/20' : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
-            >
-              {darkMode ? <Sun size={20} /> : <Moon size={20} />}
+    <div className="yatra-app">
+      <header className="site-header">
+        <div className="site-header-inner">
+          <button type="button" className="brand-mark" onClick={() => navigate("home")} disabled={Boolean(loading)} aria-label="Yatra home">
+            <span><Compass size={23} /></span> Yatra
+          </button>
+          <nav aria-label="Main navigation">
+            <button type="button" className="header-explore" onClick={() => explore(emptyFilters)} disabled={Boolean(loading)}>Explore</button>
+            <button type="button" className="header-trip" onClick={() => navigate("explore")} disabled={Boolean(loading)}>
+              <MapPin size={17} aria-hidden="true" /> <span>My trip</span> <strong>{selected.length}</strong>
             </button>
-
-             <div className={`flex items-center gap-3 pl-4 border-l ${appState === AppState.IDLE ? 'border-white/20' : 'border-slate-200 dark:border-slate-700'}`}>
-               <div className="text-right hidden sm:block">
-                 <p className={`text-sm font-bold leading-tight ${appState === AppState.IDLE ? 'text-white' : 'text-slate-800 dark:text-slate-200'}`}>Guest Traveler</p>
-                 <p className={`text-xs ${appState === AppState.IDLE ? 'text-white/70' : 'text-slate-500 dark:text-slate-400'}`}>
-                    Guest Access
-                 </p>
-               </div>
-               <div className="w-10 h-10 rounded-full bg-brand-100 dark:bg-brand-900/30 flex items-center justify-center border-2 border-white dark:border-slate-700 shadow-lg text-brand-700 dark:text-brand-400">
-                 <UserIcon size={20} />
-               </div>
-               
-               <button 
-                onClick={handleLogout}
-                className={`ml-2 p-2 rounded-lg transition-colors ${appState === AppState.IDLE ? 'text-white/70 hover:bg-white/10 hover:text-white' : 'text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20'}`}
-                title="Exit guest mode" aria-label="Exit guest mode"
-               >
-                 <LogOut size={20} />
-               </button>
-             </div>
-          </div>
+            <button type="button" className="icon-button" aria-label="Toggle color theme" onClick={() => setDarkMode(!darkMode)}>
+              {darkMode ? <Sun size={21} /> : <Moon size={21} />}
+            </button>
+          </nav>
         </div>
       </header>
-
-      <main className={`min-h-screen transition-all duration-500 ${appState === AppState.IDLE ? 'flex items-center justify-center px-4' : 'pt-24 px-6 max-w-7xl mx-auto'}`}>
-        
-        {appState === AppState.IDLE && (
-          <div className="relative z-10 w-full max-w-4xl text-center text-white animate-slide-up">
-            <div className="mb-8 inline-flex items-center gap-2 px-5 py-2.5 bg-white/10 backdrop-blur-md rounded-full border border-white/20 shadow-2xl">
-              <Sparkles size={16} className="text-teal-300" />
-              <span className="text-sm font-semibold tracking-wide text-teal-50">{usesCatalog ? 'ATTRACTION CATALOG' : 'AI-POWERED LOCAL GUIDE'}</span>
-            </div>
-            
-            <h1 className="text-5xl md:text-7xl lg:text-8xl font-black mb-6 tracking-tighter drop-shadow-2xl">
-              Discover <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-300 via-teal-300 to-cyan-300">Hidden</span> <br/>
-              India.
-            </h1>
-            
-            <p className="text-lg md:text-2xl text-slate-200 mb-12 max-w-2xl mx-auto font-light leading-relaxed drop-shadow-lg">
-              {usesCatalog
-                ? 'Find attractions in the catalog and build an itinerary from your selected stops.'
-                : 'Enter a destination and let AI build an itinerary from your selected stops.'}
-            </p>
-
-            <form onSubmit={handleSearch} className="w-full max-w-xl mx-auto relative group">
-              <div className="absolute inset-0 bg-white/30 rounded-3xl blur-md group-hover:bg-white/40 transition-colors"></div>
-              <div className="relative bg-white/10 backdrop-blur-xl rounded-3xl border border-white/30 p-2 flex items-center shadow-2xl transition-transform hover:scale-[1.02]">
-                <div className="pl-4 text-white/70">
-                  <MapPin size={24} />
-                </div>
-                <input
-                  type="text"
-                  aria-label="Destination or attraction category"
-                  placeholder="Search by city (e.g. 'Delhi') or category (e.g. 'Museums in Jaipur')"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  className="min-w-0 flex-1 bg-transparent border-none text-base sm:text-xl text-white placeholder-white/60 px-3 sm:px-4 py-4 focus:ring-0 outline-none font-medium"
-                  autoFocus
-                />
-                <button 
-                  type="submit"
-                  disabled={!location.trim()}
-                  className="bg-white text-slate-900 hover:bg-teal-50 px-4 sm:px-8 py-4 rounded-2xl font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2 shadow-lg"
-                >
-                  Explore
-                </button>
-              </div>
-            </form>
-
-            {error && (
-              <div role="alert" className="mt-8 mx-auto max-w-md p-4 bg-red-500/20 backdrop-blur-md text-red-100 rounded-xl border border-red-500/30 flex items-center justify-center gap-2">
-                <Info size={18} /> {error}
-              </div>
+      <main className="yatra-main">
+        {loading ? <p className="loading-state" role="status">{loading}</p> : (
+          <>
+            {view === "home" && (
+              <>
+                {error && <p className="catalog-error" role="alert">{error}</p>}
+                <CatalogHome onExplore={explore} />
+              </>
             )}
-            
-            <div className="mt-16 flex justify-center gap-4 text-sm font-medium text-white/50">
-               <span>Popular:</span>
-               {(usesCatalog ? ["Agra", "Jaipur", "Delhi"] : ["Goa", "Jaipur", "Kerala"]).map(city => (
-                 <button key={city} onClick={() => setLocation(city)} className="hover:text-white underline decoration-teal-400 decoration-2 underline-offset-4">{city}</button>
-               ))}
-            </div>
-          </div>
-        )}
-
-        {appState === AppState.SEARCHING && (
-          <LoadingScreen messages={[
-            `Scouting best spots in ${location}...`, 
-            "Checking ratings and reviews...", 
-            "Filtering for top-rated experiences..."
-          ]} />
-        )}
-
-        {appState === AppState.SELECTING && (
-          <div className="animate-slide-up pb-24">
-            <div className="mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
-              <div>
-                <button onClick={handleReset} className="text-sm text-slate-400 hover:text-brand-600 mb-2 font-medium flex items-center gap-1">
-                   &larr; Back to Search
-                </button>
-                <h2 className="text-4xl font-bold text-slate-900 dark:text-white mb-3">Top Attractions in {location}</h2>
-                <p className="text-slate-600 dark:text-slate-400 text-lg">
-                  Select the places you'd like to visit. We'll handle the logistics.
-                </p>
-              </div>
-              <div className="text-sm font-bold bg-white dark:bg-slate-800 px-6 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-lg text-slate-900 dark:text-slate-200 flex items-center gap-3">
-                <span className="w-3 h-3 bg-brand-500 rounded-full animate-pulse"></span>
-                <span className="text-brand-600 dark:text-brand-400 text-xl">{selectedAttractions.length}</span> selected
-              </div>
-            </div>
-            
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
-              {attractions.map((attraction, idx) => (
-                <AttractionCard
-                  key={attraction.id}
-                  attraction={attraction}
-                  index={idx}
-                  isSelected={selectedAttractions.some(a => a.id === attraction.id)}
-                  onToggle={toggleAttraction}
-                  onViewDetails={setViewingAttraction}
-                />
-              ))}
-            </div>
-
-            <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-30 transition-all duration-300 w-full max-w-sm px-6">
-               <button
-                  onClick={handleGenerateItinerary}
-                  disabled={selectedAttractions.length === 0}
-                  className={`
-                    w-full flex items-center justify-center gap-3 px-8 py-4 rounded-full font-bold text-lg shadow-2xl transition-all transform
-                    ${selectedAttractions.length > 0 
-                      ? 'bg-slate-900 dark:bg-brand-600 text-white hover:scale-105 hover:bg-slate-800 dark:hover:bg-brand-700' 
-                      : 'bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-600 cursor-not-allowed translate-y-20 opacity-0'}
-                  `}
-               >
-                 <Sparkles size={20} className={selectedAttractions.length > 0 ? "text-yellow-400 animate-pulse" : ""} />
-                 Create Itinerary
-               </button>
-            </div>
-             {error && (
-              <div className="fixed top-24 left-1/2 -translate-x-1/2 p-4 bg-red-50 dark:bg-red-900/90 text-red-600 dark:text-white rounded-lg shadow-xl border border-red-100 dark:border-red-800 z-50 animate-fade-in">
-                {error}
-              </div>
+            {view === "explore" && (
+              <CatalogExplorer filters={filters} onFiltersChange={next => { setFilters(next); setAiResults(null); }}
+                aiResults={aiResults} selected={selected} error={error} onHome={() => navigate("home")}
+                onToggle={toggle} onDetails={setActivePlace} onCreate={createItinerary} onMove={move} onClear={() => setSelected([])} />
             )}
-          </div>
+            {view === "itinerary" && itinerary && (
+              <Suspense fallback={<p className="loading-state" role="status">Opening itinerary…</p>}>
+                <ItineraryView itinerary={itinerary} locationName={tripLabel} darkMode={darkMode}
+                  onReset={() => navigate("home")} onEdit={isSharedTrip ? undefined : () => navigate("explore")} />
+              </Suspense>
+            )}
+          </>
         )}
-
-        {appState === AppState.PLANNING && (
-          <LoadingScreen messages={[
-            "Designing your perfect route...", 
-            "Finding hidden gems nearby...", 
-            "Locating best local food spots...", 
-            "Calculating travel times...", 
-            "Checking safety & budget tips...",
-            "Finalizing your itinerary..."
-          ]} />
-        )}
-
-        {appState === AppState.VIEWING_PLAN && itinerary && (
-          <ItineraryView 
-            itinerary={itinerary} 
-            locationName={location}
-            onReset={handleReset}
-            darkMode={darkMode}
-            coordinates={attractions[0]?.coordinates} // Pass first attraction coords for weather
-          />
-        )}
-
       </main>
+      {activePlace && <AttractionDetailsModal key={activePlace.id} attraction={activePlace} onClose={() => setActivePlace(null)}
+        isSelected={selected.some(place => place.id === activePlace.id)} onToggle={toggle} />}
     </div>
   );
-};
+}
 
-const App: React.FC = () => {
-  return (
-    <ErrorBoundary>
-      <AppContent />
-    </ErrorBoundary>
-  );
-};
+class ErrorBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <main className="empty-results">
+        <h1>Yatra couldn’t load</h1>
+        <button type="button" className="ui-button button-primary" onClick={() => location.reload()}>Reload page</button>
+      </main>
+    ) : this.props.children;
+  }
+}
 
-export default App;
+export default function App() {
+  return <ErrorBoundary><AppContent /></ErrorBoundary>;
+}

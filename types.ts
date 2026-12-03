@@ -1,3 +1,11 @@
+export interface AttractionPhoto {
+  url: string;
+  source: string;
+  author: string;
+  license: string;
+  licenseUrl?: string;
+}
+
 
 export interface Review {
   author: string;
@@ -20,7 +28,10 @@ export interface Attraction {
   openingHours: string;
   address?: string;
   reviews: Review[];
-  sourceUrl?: string; // URL from Google Search grounding
+  sourceUrl?: string;
+  city?: string;
+  region?: string;
+  photo?: AttractionPhoto;
 }
 
 export interface Accommodation {
