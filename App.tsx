@@ -178,7 +178,7 @@ function AppContent() {
             )}
             {view === "itinerary" && itinerary && (
               <Suspense fallback={<p className="loading-state" role="status">Opening itinerary…</p>}>
-                <ItineraryView itinerary={itinerary} locationName={tripLabel} darkMode={darkMode}
+                <ItineraryView itinerary={itinerary} locationName={tripLabel}
                   onReset={() => navigate("home")} onEdit={isSharedTrip ? undefined : () => navigate("explore")} />
               </Suspense>
             )}

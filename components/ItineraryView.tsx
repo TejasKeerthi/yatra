@@ -14,11 +14,10 @@ interface ItineraryViewProps {
   locationName: string;
   onReset: () => void;
   onEdit?: () => void;
-  darkMode: boolean;
   coordinates?: { lat: number; lng: number }; // Used for weather
 }
 
-export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locationName, onReset, onEdit, darkMode, coordinates }) => {
+export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locationName, onReset, onEdit, coordinates }) => {
   const [activeDay, setActiveDay] = useState(1);
   const [stayBudget, setStayBudget] = useState("");
   const budgetOptions = [...new Set(itinerary.days.flatMap(day => day.suggestedStays.map(stay => stay.type)))];
@@ -140,7 +139,7 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
               ))}
             </div>
           )}
-          <MapComponent itinerary={itinerary} activeDay={activeDay} darkMode={darkMode} />
+          <MapComponent itinerary={itinerary} activeDay={activeDay} />
         </section>
       </div>
     </div>
@@ -159,7 +158,7 @@ const getWeatherIcon = (type: string, size: number) => {
   }
 };
 
-const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number; darkMode: boolean }> = ({ itinerary, activeDay, darkMode }) => {
+const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number }> = ({ itinerary, activeDay }) => {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const [tileIssue, setTileIssue] = useState(false);
@@ -168,6 +167,15 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number;
     if (!mapContainer.current) return;
     const map = L.map(mapContainer.current, { scrollWheelZoom: false }).setView([20.59, 78.96], 5);
     mapRef.current = map;
+    const baseLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19,
+    });
+    baseLayer.on("load", () => {
+      setTileIssue(!baseLayer.getContainer()?.querySelector(".leaflet-tile-loaded"));
+    });
+    baseLayer.addTo(map);
+
     const resize = new ResizeObserver(() => map.invalidateSize());
     resize.observe(mapContainer.current);
     return () => {
@@ -176,36 +184,6 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number;
       mapRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    setTileIssue(false);
-    const osmUrl = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-    const cartoUrl = darkMode
-      ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
-      : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png";
-    const osmCredit = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-    const cartoCredit = `${osmCredit} &copy; <a href="https://carto.com/attributions">CARTO</a>`;
-    function tiles(useCarto: boolean) {
-      return L.tileLayer(useCarto ? cartoUrl : osmUrl, {
-        attribution: useCarto ? cartoCredit : osmCredit,
-        maxZoom: 19,
-      });
-    }
-    let layer = tiles(darkMode);
-    layer.once("tileerror", () => {
-      layer.remove();
-      layer = tiles(!darkMode);
-      layer.on("tileerror", () => setTileIssue(true));
-      layer.on("load", (event: L.LeafletEvent) => {
-        if (event.target.getContainer()?.querySelector(".leaflet-tile-loaded")) setTileIssue(false);
-      });
-      layer.addTo(map);
-    });
-    layer.addTo(map);
-    return () => { layer.remove(); };
-  }, [darkMode]);
 
   useEffect(() => {
     const map = mapRef.current;
