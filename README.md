@@ -26,3 +26,14 @@ npm run preview
 - Image storage is optional. To enable it for a configured environment, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` and apply the repository's database and storage setup. Test access policies before exposing uploads publicly.
 
 The workflow builds and type-checks pull requests and publishes pushes to `main` to the `gh-pages` branch.
+
+## Traveler accounts and recommendations
+
+Open **For you** to choose interests, a state or union territory, and travel pace. Recommendations rank catalog attractions by matching interests and pace, with a mix of destinations where possible. Guests can save their choices on the current browser. Signing in lets travelers save their display name and preferences across devices.
+
+To enable accounts on a deployment:
+
+1. Use a Supabase project with email/password authentication enabled. Run [the traveler profile migration](migrations/002_create_traveler_profiles.sql) in its SQL Editor. Row-level policies restrict profiles to their signed-in owner.
+2. Set the Auth Site URL to the primary public app URL. Add the deployed account return URLs under Auth → URL Configuration → Redirect URLs. Use `https://yatra-66b.pages.dev/?view=profile` for Cloudflare, `https://tejaskeerthi.github.io/yatra/?view=profile` for GitHub Pages, and `http://localhost:3000/yatra/?view=profile` for local development as needed.
+3. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` at build time, or use the existing `VITE_SUPABASE_ANON_KEY` configuration. Use a publishable or legacy anon key only. When deploying a direct-upload Cloudflare ZIP, set these variables before building with `npm run build -- --base /`. For GitHub Pages, set them as repository Actions variables.
+4. Configure an SMTP provider if you plan to send confirmation and password reset emails to public users. Test registration, confirmation, password reset, and profile persistence with two separate accounts.

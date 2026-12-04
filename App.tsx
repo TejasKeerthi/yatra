@@ -1,5 +1,6 @@
-import React, { lazy, Suspense, useEffect, useState } from "react";
+import React, { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Compass, MapPin, Moon, Sun } from "lucide-react";
+import { TravelProfile, useTravelSession } from "./components/TravelProfile";
 import { AttractionDetailsModal } from "./components/AttractionDetailsModal";
 import { CatalogExplorer, CatalogHome, emptyFilters, type CatalogFilters } from "./components/CatalogExplorer";
 import { catalog, planFromCatalog, searchCatalog, usesCatalog } from "./services/catalogPlanner";
@@ -9,7 +10,7 @@ import { getSharedTrip } from "./services/shareService";
 import type { Attraction, GeneratedItinerary } from "./types";
 import "./catalog.css";
 
-type View = "home" | "explore" | "itinerary";
+type View = "home" | "explore" | "itinerary" | "profile";
 const draftKey = "yatra-trip-draft";
 const ItineraryView = lazy(() => import("./components/ItineraryView").then(module => ({ default: module.ItineraryView })));
 
@@ -31,12 +32,15 @@ function loadDraft(): Attraction[] {
 function clearTripLink() {
   const url = new URL(window.location.href);
   url.searchParams.delete("trip");
+  url.searchParams.delete("view");
   if (new URLSearchParams(url.hash.slice(1)).has("trip")) url.hash = "";
   window.history.replaceState({}, "", url);
 }
 
 function AppContent() {
-  const [view, setView] = useState<View>("home");
+  const [view, setView] = useState<View>(() => new URLSearchParams(location.search).get("view") === "profile" ? "profile" : "home");
+  const openRecovery = useCallback(() => setView("profile"), []);
+  const account = useTravelSession(openRecovery);
   const [filters, setFilters] = useState<CatalogFilters>(emptyFilters);
   const [aiResults, setAiResults] = useState<Attraction[] | null>(null);
   const [selected, setSelected] = useState(loadDraft);
@@ -160,6 +164,8 @@ function AppContent() {
           </button>
           <nav aria-label="Main navigation">
             <button type="button" className="header-explore" onClick={() => explore(emptyFilters)} disabled={Boolean(loading)}>Explore</button>
+            <button type="button" className="header-profile" aria-current={view === "profile" ? "page" : undefined}
+              onClick={() => navigate("profile")} disabled={Boolean(loading)}>For you</button>
             <button type="button" className="header-trip" onClick={() => navigate("explore")} disabled={Boolean(loading)}>
               <MapPin size={17} aria-hidden="true" /> <span>My trip</span> <strong>{selected.length}</strong>
             </button>
@@ -184,6 +190,8 @@ function AppContent() {
                 onToggle={toggle} onAddCustom={place => setSelected(current =>
                   current.some(stop => stop.id === place.id) ? current : [...current, place])} onDetails={setActivePlace} onCreate={createItinerary} onMove={move} onClear={() => setSelected([])} />
             )}
+            {view === "profile" && <TravelProfile key={account.session?.user.id ?? "guest"} {...account}
+              selected={selected} onToggle={toggle} onDetails={setActivePlace} />}
             {view === "itinerary" && itinerary && (
               <Suspense fallback={<p className="loading-state" role="status">Opening itinerary…</p>}>
                 <ItineraryView itinerary={itinerary} locationName={tripLabel}

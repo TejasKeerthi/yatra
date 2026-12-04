@@ -3,6 +3,7 @@
  * Handles database operations for image metadata storage
  */
 
+import type { Preferences } from "./recommendations";
 import { createClient } from "@supabase/supabase-js";
 
 export type AttractionImage = {
@@ -17,9 +18,23 @@ export type AttractionImage = {
   created_at: string | null;
 };
 
+export type TravelerProfile = {
+  user_id: string;
+  display_name: string;
+  interests: Preferences["interests"];
+  region: string;
+  pace: Preferences["pace"];
+};
+
 type Database = {
   public: {
     Tables: {
+      traveler_profiles: {
+        Row: TravelerProfile;
+        Insert: TravelerProfile;
+        Update: Partial<Omit<TravelerProfile, "user_id">>;
+        Relationships: [];
+      };
       attraction_images: {
         Row: AttractionImage;
         Insert: Pick<AttractionImage, "attraction_id" | "storage_key" | "image_url"> &
@@ -35,7 +50,7 @@ type Database = {
 
 // Initialize Supabase client
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || "";
-const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
+const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 
 let supabase: ReturnType<typeof createClient<Database>> | null = null;
 
@@ -49,6 +64,7 @@ if (supabaseUrl && supabaseKey) {
   console.warn('Supabase credentials not found in environment variables');
 }
 
+export const accountClient = supabase;
 export const hasImageStorage = supabase !== null;
 
 export const getSupabaseClient = () => {
