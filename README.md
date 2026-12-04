@@ -29,7 +29,7 @@ The workflow builds and type-checks pull requests and publishes pushes to `main`
 
 ## Traveler accounts and recommendations
 
-Open **For you** to choose interests, a state or union territory, and travel pace. Recommendations rank catalog attractions by matching interests and pace, with a mix of destinations where possible. Guests can save their choices on the current browser. Signing in lets travelers save their display name and preferences across devices.
+Open **For you** to choose interests, a state or union territory, and travel pace. Recommendations rank catalog attractions by matching interests and pace, with a mix of destinations where possible. New travelers complete the preference quiz after signing in. Returning travelers see their recommendations immediately and can edit their saved preferences.
 
 To enable accounts on a deployment:
 
