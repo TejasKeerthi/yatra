@@ -50,8 +50,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({ isOpen, onClose, url }) 
   };
 
   const handleEmail = () => {
-    const subject = encodeURIComponent("Check out my Yatra Trip!");
-    const body = encodeURIComponent(`Hey,\n\nI used Yatra to plan an amazing trip. Check out my itinerary here:\n\n${url}\n\nEnjoy!`);
+    const subject = encodeURIComponent("Check out my Raah India Trip!");
+    const body = encodeURIComponent(`Hey,\n\nI used Raah India to plan an amazing trip. Check out my itinerary here:\n\n${url}\n\nEnjoy!`);
     window.location.href = `mailto:?subject=${subject}&body=${body}`;
   };
 

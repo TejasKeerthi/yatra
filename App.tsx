@@ -3,6 +3,7 @@ import { Compass, MapPin, Moon, Sun } from "lucide-react";
 import { AttractionDetailsModal } from "./components/AttractionDetailsModal";
 import { CatalogExplorer, CatalogHome, emptyFilters, type CatalogFilters } from "./components/CatalogExplorer";
 import { catalog, planFromCatalog, searchCatalog, usesCatalog } from "./services/catalogPlanner";
+import { customStop } from "./services/customStops";
 import { addMissingTripGuides } from "./services/destinationGuides";
 import { getSharedTrip } from "./services/shareService";
 import type { Attraction, GeneratedItinerary } from "./types";
@@ -15,7 +16,13 @@ const ItineraryView = lazy(() => import("./components/ItineraryView").then(modul
 function loadDraft(): Attraction[] {
   try {
     const ids: unknown = JSON.parse(localStorage.getItem(draftKey) || "[]");
-    return Array.isArray(ids) ? [...new Set(ids)].flatMap(id => catalog.find(item => item.id === id) ?? []) : [];
+    if (!Array.isArray(ids)) return [];
+    const places = new Map<string, Attraction>();
+    for (const entry of ids) {
+      const place = typeof entry === "string" ? catalog.find(item => item.id === entry) : customStop(entry);
+      if (place) places.set(place.id, place);
+    }
+    return [...places.values()];
   } catch {
     return [];
   }
@@ -53,7 +60,7 @@ function AppContent() {
   }, [darkMode]);
 
   useEffect(() => {
-    try { localStorage.setItem(draftKey, JSON.stringify(selected.map(place => place.id))); } catch { /* In-memory draft remains. */ }
+    try { localStorage.setItem(draftKey, JSON.stringify(selected.map(place => place.id.startsWith("custom:") ? place : place.id))); } catch { /* In-memory draft remains. */ }
   }, [selected]);
 
   useEffect(() => {
@@ -148,8 +155,8 @@ function AppContent() {
     <div className="yatra-app">
       <header className="site-header">
         <div className="site-header-inner">
-          <button type="button" className="brand-mark" onClick={() => navigate("home")} disabled={Boolean(loading)} aria-label="Yatra home">
-            <span><Compass size={23} /></span> Yatra
+          <button type="button" className="brand-mark" onClick={() => navigate("home")} disabled={Boolean(loading)} aria-label="Raah India home">
+            <span><Compass size={23} /></span> Raah India
           </button>
           <nav aria-label="Main navigation">
             <button type="button" className="header-explore" onClick={() => explore(emptyFilters)} disabled={Boolean(loading)}>Explore</button>
@@ -174,7 +181,8 @@ function AppContent() {
             {view === "explore" && (
               <CatalogExplorer filters={filters} onFiltersChange={next => { setFilters(next); setAiResults(null); }}
                 aiResults={aiResults} selected={selected} error={error} onHome={() => navigate("home")}
-                onToggle={toggle} onDetails={setActivePlace} onCreate={createItinerary} onMove={move} onClear={() => setSelected([])} />
+                onToggle={toggle} onAddCustom={place => setSelected(current =>
+                  current.some(stop => stop.id === place.id) ? current : [...current, place])} onDetails={setActivePlace} onCreate={createItinerary} onMove={move} onClear={() => setSelected([])} />
             )}
             {view === "itinerary" && itinerary && (
               <Suspense fallback={<p className="loading-state" role="status">Opening itinerary…</p>}>
@@ -199,7 +207,7 @@ class ErrorBoundary extends React.Component<React.PropsWithChildren, { failed: b
   render() {
     return this.state.failed ? (
       <main className="empty-results">
-        <h1>Yatra couldn’t load</h1>
+        <h1>Raah India couldn’t load</h1>
         <button type="button" className="ui-button button-primary" onClick={() => location.reload()}>Reload page</button>
       </main>
     ) : this.props.children;

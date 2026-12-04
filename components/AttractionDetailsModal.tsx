@@ -6,6 +6,8 @@ import { useSupabaseImages } from "../hooks/useSupabaseImages";
 import { ImageUploadComponent } from "./ImageUploadComponent";
 import { AttractionPhoto, PhotoCredit } from "./AttractionPhoto";
 
+import { VisitDetails } from "./VisitDetails";
+
 interface AttractionDetailsModalProps {
   attraction: Attraction;
   onClose: () => void;
@@ -24,8 +26,6 @@ export function AttractionDetailsModal({ attraction, onClose, isSelected, onTogg
     return () => modal?.close();
   }, []);
 
-  const mapUrl = `https://www.google.com/maps/search/?api=1&query=${attraction.coordinates.lat},${attraction.coordinates.lng}`;
-
   return (
     <dialog ref={dialog} className="place-dialog" aria-labelledby="place-dialog-title"
       onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -43,8 +43,8 @@ export function AttractionDetailsModal({ attraction, onClose, isSelected, onTogg
           {attraction.city && <p className="dialog-city"><MapPin size={16} /> {attraction.city}, {attraction.region}</p>}
           <p>{attraction.description}</p>
           {attraction.openingHours && <p>Listed hours · {attraction.openingHours}</p>}
+          <VisitDetails place={attraction} />
           <div className="dialog-links">
-            <a href={mapUrl} target="_blank" rel="noreferrer">Maps <ArrowUpRight size={14} /></a>
             {attraction.sourceUrl && /^https?:\/\//i.test(attraction.sourceUrl) && (
               <a href={attraction.sourceUrl} target="_blank" rel="noreferrer">Place reference <ArrowUpRight size={14} /></a>
             )}

@@ -2,6 +2,7 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { ArrowDown, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUp, MapPin, Search, X } from "lucide-react";
 import type { Attraction } from "../types";
 import { catalog, catalogCategories, catalogDestinations, searchCatalog } from "../services/catalogPlanner";
+import { customStop } from "../services/customStops";
 import { AttractionCard } from "./AttractionCard";
 import { AttractionPhoto, PhotoCredit } from "./AttractionPhoto";
 
@@ -21,6 +22,7 @@ interface ExplorerProps {
   error: string | null;
   onHome: () => void;
   onToggle: (attraction: Attraction) => void;
+  onAddCustom: (attraction: Attraction) => void;
   onDetails: (attraction: Attraction) => void;
   onCreate: () => void;
   onMove: (index: number, direction: number) => void;
@@ -28,6 +30,7 @@ interface ExplorerProps {
 }
 
 const pageSize = 12;
+const featuredCategories = ["Trekking", "Pilgrimages", "Wildlife", "Beaches", "Adventure", "Waterfalls", "Museums", "Markets"];
 const regions = [...new Set(catalogDestinations.map(destination => destination.region))].sort();
 
 export function CatalogHome({ onExplore }: { onExplore: (filters: CatalogFilters) => void }) {
@@ -60,6 +63,15 @@ export function CatalogHome({ onExplore }: { onExplore: (filters: CatalogFilters
           </div>
           <PhotoCredit attraction={featured} />
         </figure>
+      </section>
+      <section className="category-section" aria-labelledby="category-heading">
+        <h2 id="category-heading">Browse by interest</h2>
+        <div className="category-links">
+          {featuredCategories.map(category => (
+            <button className="ui-button button-outline" type="button" key={category}
+              onClick={() => onExplore({ ...emptyFilters, category })}>{category} <ArrowRight size={15} /></button>
+          ))}
+        </div>
       </section>
       <section className="destination-section" aria-labelledby="destination-heading">
         <div className="destination-heading">
@@ -94,9 +106,10 @@ export function CatalogHome({ onExplore }: { onExplore: (filters: CatalogFilters
 }
 
 export function CatalogExplorer({
-  filters, onFiltersChange, aiResults, selected, error, onHome, onToggle, onDetails, onCreate, onMove, onClear,
+  filters, onFiltersChange, aiResults, selected, error, onHome, onToggle, onAddCustom, onDetails, onCreate, onMove, onClear,
 }: ExplorerProps) {
   const [limit, setLimit] = useState(pageSize);
+  const [customMessage, setCustomMessage] = useState("");
   const [alphabetical, setAlphabetical] = useState(false);
   const deferred = useDeferredValue(filters);
   const filtered = useMemo(() => {
@@ -177,6 +190,31 @@ export function CatalogExplorer({
             <h2 id="trip-panel-title">Your trip</h2>
             <span aria-live="polite">{selected.length} {selected.length === 1 ? "stop" : "stops"}</span>
           </div>
+          <details className="custom-stop">
+            <summary>Add a place outside the catalog</summary>
+            <p>Paste the latitude and longitude from the place’s map pin.</p>
+            <form onSubmit={event => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const fields = new FormData(form);
+              const place = customStop({
+                name: fields.get("name"), city: fields.get("city"),
+                coordinates: { lat: Number(fields.get("latitude")), lng: Number(fields.get("longitude")) },
+              });
+              if (!place) return setCustomMessage("Enter a place, city and valid coordinates.");
+              if (selectedIds.has(place.id)) return setCustomMessage("This place is already in your trip.");
+              onAddCustom(place);
+              setCustomMessage(`${place.name} added to your trip.`);
+              form.reset();
+            }}>
+              <label>Place name <input name="name" required maxLength={100} /></label>
+              <label>City or area <input name="city" required maxLength={100} /></label>
+              <label>Latitude <input name="latitude" type="number" required step="any" min="-90" max="90" /></label>
+              <label>Longitude <input name="longitude" type="number" required step="any" min="-180" max="180" /></label>
+              <button type="submit" className="ui-button button-outline">Add stop</button>
+            </form>
+            {customMessage && <p role="status">{customMessage}</p>}
+          </details>
           {!selected.length && <p className="trip-empty">Add attractions as you browse. Your picks stay in this list when you change filters.</p>}
           {selected.length > 0 && (
             <ol className="trip-stops" aria-label="Selected attractions">

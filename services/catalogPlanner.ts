@@ -6,6 +6,7 @@ import { getDestinationGuide } from "./destinationGuides";
 export const usesCatalog = !import.meta.env.VITE_GEMINI_API_KEY?.trim();
 export const catalog: Attraction[] = catalogEntries.map(entry => ({
   ...entry,
+  category: entry.category.replace("Sacred sites", "Pilgrimages"),
   id: `${entry.city}-${entry.name}`.toLowerCase().normalize("NFKD")
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""),
   estimatedTime: "",
@@ -26,12 +27,16 @@ for (const attraction of catalog) {
   }
 }
 export const catalogDestinations = [...destinations.values()];
-export const catalogCategories = [...new Set(catalog.map(attraction => attraction.category))].sort();
+const categoryTags = (category: string) => category.split(",").map(tag => tag.trim());
+export const catalogCategories = [...new Set(catalog.flatMap(attraction => categoryTags(attraction.category)))].sort();
+export const catalogPlace = (name: string, city: string) =>
+  catalog.find(attraction => attraction.name === name && attraction.city === city);
 
 const normalize = (text: string) => text.toLowerCase().normalize("NFKD")
   .replace(/[‘’']/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
 const aliases: Record<string, string> = {
+  trek: "trekking", treking: "trekking", piligrimage: "pilgrimage", piligrimages: "pilgrimages", sacred: "pilgrimages",
   churches: "church", beaches: "beach", monument: "heritage", monuments: "heritage",
   bangalore: "bengaluru", mysore: "mysuru", bombay: "mumbai", calcutta: "kolkata",
   cochin: "kochi", banaras: "varanasi", neighborhood: "neighbourhood",
@@ -40,7 +45,7 @@ const aliases: Record<string, string> = {
 export const searchCatalog = (query: string, destination = "", category = ""): Attraction[] => {
   const terms = normalize(query).split(" ").filter(term => term && term !== "in");
   return catalog.filter(attraction => {
-    if ((destination && attraction.city !== destination) || (category && attraction.category !== category)) return false;
+    if ((destination && attraction.city !== destination) || (category && !categoryTags(attraction.category).includes(category))) return false;
     const words = normalize(`${attraction.name} ${attraction.city} ${attraction.region} ${attraction.category} ${attraction.description}`).split(" ");
     return terms.every(term => words.some(word =>
       word.startsWith(term) || word.startsWith(aliases[term] ?? term) ||

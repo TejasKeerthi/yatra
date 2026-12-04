@@ -68,12 +68,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onGuestAccess, darkMode, t
             {darkMode ? <Sun size={20} /> : <Moon size={20} />}
           </button>
           <div className="flex items-center gap-2 text-brand-700 dark:text-brand-500 font-bold text-xl">
-             <Plane className="transform -rotate-45" /> Yatra
+             <Plane className="transform -rotate-45" /> Raah India
           </div>
         </div>
 
         <div className="max-w-md w-full smooth-fade-in">
-          <h2 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">Plan a trip with Yatra</h2>
+          <h2 className="text-3xl font-bold text-slate-900 dark:text-white mb-2">Plan a trip with Raah India</h2>
           <p className="mb-8 text-slate-500 dark:text-slate-400">
             Explore destinations, pick your stops, and share or download your itinerary.
           </p>

@@ -5,6 +5,9 @@ import { ArrowLeft, ArrowUpRight, Map as MapIcon, Sun, Sunset, Moon, Navigation,
 import { createTripLink } from '../services/shareService';
 import { downloadItineraryPDF } from '../services/pdfService';
 import { fetchWeather, WeatherData, getWeatherCondition } from '../services/weatherService';
+import { VisitDetails } from './VisitDetails';
+import { catalogPlace } from '../services/catalogPlanner';
+import { directionsUrl, formatDistance, straightLineKm } from '../services/tripDistance';
 import { ShareModal } from './ShareModal';
 import * as L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -106,13 +109,13 @@ export const ItineraryView: React.FC<ItineraryViewProps> = ({ itinerary, locatio
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 relative">
         {/* Left Column: Itinerary Timeline */}
         <div className="space-y-12 order-2 lg:order-1">
-          {itinerary.days.map((day) => (
+          {itinerary.days.map((day, index) => (
             <div 
               key={day.day} 
               id={`day-${day.day}`}
               className="scroll-mt-24"
             >
-              <DaySection day={day} budget={stayBudget} />
+              <DaySection day={day} budget={stayBudget} previous={itinerary.days[index - 1]?.segments.slice(-1)[0]} />
             </div>
           ))}
           
@@ -212,7 +215,7 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number 
           icon: L.divIcon({ className: "trip-map-icon", html: label, iconSize: [32, 32], iconAnchor: [16, 16] }),
         }).bindPopup(popup).addTo(layer);
       }
-      if (path.length > 1) L.polyline(path, { color: "#167c62", weight: 4, dashArray: "7, 9" }).addTo(layer);
+      if (path.length > 1) L.polyline(path, { color: "#4f46e5", weight: 4, dashArray: "7, 9" }).addTo(layer);
     }
     if (bounds.isValid()) map.fitBounds(bounds, { padding: [38, 38], maxZoom: 15 });
     return () => { layer.remove(); };
@@ -226,13 +229,28 @@ const MapComponent: React.FC<{ itinerary: GeneratedItinerary; activeDay: number 
   );
 };
 
-function DaySection({ day, budget }: { day: DayPlan; budget: string }) {
+function TransferLeg({ from, to }: { from?: ItinerarySegment; to: ItinerarySegment }) {
+  if (!from?.coordinates || !to.coordinates) return null;
+  return (
+    <div className="trip-transfer">
+      <div><strong>{from.title} → {to.title}</strong><span>{formatDistance(straightLineKm(from.coordinates, to.coordinates))} straight-line distance</span></div>
+      <a href={directionsUrl(to.coordinates, from.coordinates)} target="_blank" rel="noreferrer">Route &amp; travel time <ArrowUpRight size={14} /></a>
+    </div>
+  );
+}
+
+function DaySection({ day, budget, previous }: { day: DayPlan; budget: string; previous?: ItinerarySegment }) {
   const stays = budget ? day.suggestedStays.filter(stay => stay.type === budget) : day.suggestedStays;
   return (
     <section>
       <h2 className="trip-day-heading">Day {day.day}{day.guide && <span> · {day.guide.city}</span>}</h2>
       <div className="space-y-4">
-        {day.segments.map((segment, index) => <TimelineItem key={index} segment={segment} />)}
+        {day.segments.map((segment, index) => (
+          <React.Fragment key={index}>
+            <TransferLeg from={day.segments[index - 1] ?? previous} to={segment} />
+            <TimelineItem segment={segment} />
+          </React.Fragment>
+        ))}
       </div>
       {day.guide && (
         <div className="day-guide">
@@ -324,6 +342,12 @@ const TimelineItem: React.FC<{ segment: ItinerarySegment }> = ({ segment }) => {
           {segment.description}
         </p>
 
+        <details className="segment-visit">
+          <summary>Plan your visit</summary>
+          <VisitDetails place={catalogPlace(segment.title, segment.location) ?? {
+            name: segment.title, city: segment.location, category: "", coordinates: segment.coordinates,
+          }} />
+        </details>
         {segment.travelEstimate && <p className="mb-3 text-sm">{segment.travelEstimate}</p>}
         {/* Insights Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
